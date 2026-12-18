@@ -21,20 +21,25 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          node-version: "22"
+          bun-version: latest
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps
+        run: |
+          if [ -f bun.lock ]; then
+            bun install --frozen-lockfile
+          else
+            bun install
+          fi
 
       - name: Build static bundle for GitHub Pages
         env:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
           VITE_USE_MOCK: "1"
           VITE_STATIC_DEMO: "1"
-        run: npm run build
+        run: bun run build
 
       - name: Add SPA 404 fallback and disable Jekyll
         run: |
