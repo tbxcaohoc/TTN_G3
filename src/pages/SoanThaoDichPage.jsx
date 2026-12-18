@@ -1,0 +1,234 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  fetchEvidenceById,
+  replaceEvidence,
+  submitForApproval,
+} from "../api/evidenceService";
+import { EmptyState, ErrorState, SkeletonRows } from "../components/common/ListStates";
+import PreviewDrawer, { triggerBlobDownload } from "../components/common/PreviewDrawer";
+import CreateFromTemplate from "../components/SoanThao/CreateFromTemplate";
+import EvidenceEditor from "../components/SoanThao/EvidenceEditor";
+import EvidenceHeader from "../components/SoanThao/EvidenceHeader";
+import EvidenceMetaDrawer from "../components/SoanThao/EvidenceMetaDrawer";
+import Tabs, { SOAN_THAO_TABS } from "../components/SoanThao/Tabs";
+import UploadExternal from "../components/SoanThao/UploadExternal";
+import VersionHistory from "../components/SoanThao/VersionHistory";
+import { useAuthStore } from "../store/useAuthStore";
+import { useQemsStore } from "../store/useQemsStore";
+import { useSelectionStore } from "../store/useSelectionStore";
+
+const VALID_TABS = new Set(SOAN_THAO_TABS.map((t) => t.id));
+
+export default function SoanThaoDichPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get("tab") || "template";
+  const activeTab = VALID_TABS.has(rawTab) ? rawTab : "template";
+
+  const selectedEvidenceId = useSelectionStore((s) => s.selectedEvidenceId);
+  const currentRole = useAuthStore((s) => s.currentRole);
+  const dataVersion = useQemsStore((s) => s.dataVersion);
+  const bumpDataVersion = useQemsStore((s) => s.bumpDataVersion);
+  const addToast = useQemsStore((s) => s.addToast);
+  const openConfirm = useQemsStore((s) => s.openConfirm);
+
+  const [evidence, setEvidence] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [metaDrawerOpen, setMetaDrawerOpen] = useState(false);
+  const [previewVersion, setPreviewVersion] = useState(null);
+
+  const handleTabChange = (nextTab) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("tab", nextTab);
+    setSearchParams(next, { replace: true });
+  };
+
+  const loadEvidence = useCallback(async () => {
+    if (!selectedEvidenceId) {
+      setEvidence(null);
+      setLoading(false);
+      setError("");
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      const data = await fetchEvidenceById(selectedEvidenceId);
+      setEvidence(data);
+    } catch (err) {
+      setError(err?.message || "Không thể tải thông tin minh chứng.");
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedEvidenceId]);
+
+  useEffect(() => {
+    loadEvidence();
+  }, [loadEvidence, dataVersion]);
+
+  const handleDownload = (version, format = "docx") => {
+    if (!evidence || !version) return;
+    const ext = format === "pdf" ? "pdf" : "docx";
+    const fileName = `${evidence.code}_v${version.versionNo}.${ext}`;
+    const body = `${version.contentPreview || evidence.title}\n\n---\nMã MC: ${evidence.code}\nPhiên bản: v${version.versionNo} (${(version.languageCode || "vi").toUpperCase()})\nSHA-256: ${version.sha256}`;
+    triggerBlobDownload(fileName, body);
+    addToast({
+      type: "success",
+      title: "Đã tải tệp xuống",
+      message: `Tập tin ${fileName} đã được lưu về máy.`,
+    });
+  };
+
+  const handleSubmitForApproval = async (version) => {
+    if (!evidence || !version) return;
+    try {
+      await submitForApproval({
+        evidenceId: evidence.id,
+        versionId: version.id,
+        actorName: currentRole.userName,
+      });
+      bumpDataVersion();
+      addToast({
+        type: "success",
+        title: "Đã gửi phê duyệt",
+        message: `Hồ sơ ${evidence.code} (v${version.versionNo}) đã chuyển sang trạng thái Chờ duyệt.`,
+      });
+    } catch (err) {
+      addToast({
+        type: "error",
+        title: "Không thể gửi duyệt",
+        message: err?.message || "Vui lòng kiểm tra trạng thái và liên kết chính.",
+      });
+    }
+  };
+
+  const handleReplaceEvidence = (version) => {
+    if (!evidence || !version) return;
+    openConfirm({
+      title: `Thay thế hồ sơ hiện hành của ${evidence.code}?`,
+      description: `Phiên bản v${version.versionNo} sẽ trở thành hồ sơ Đã duyệt hiện hành. Phiên bản cũ vẫn được lưu trữ với trạng thái Đã thay thế.`,
+      confirmLabel: "Xác nhận thay thế",
+      tone: "danger",
+      requireReason: true,
+      reasonLabel: "Lý do thay thế hồ sơ",
+      reasonPlaceholder: "Nêu rõ căn cứ cập nhật hoặc thay thế hồ sơ...",
+      onConfirm: async (reason) => {
+        await replaceEvidence({
+          evidenceId: evidence.id,
+          newVersionId: version.id,
+          reason,
+          actorName: currentRole.userName,
+        });
+        bumpDataVersion();
+        addToast({
+          type: "success",
+          title: "Đã thay thế hồ sơ hiện hành",
+          message: `Phiên bản v${version.versionNo} đã trở thành hồ sơ hiện hành của ${evidence.code}.`,
+        });
+      },
+    });
+  };
+
+  if (!selectedEvidenceId) {
+    return (
+      <EmptyState
+        title="Chọn một mã minh chứng ở cây bên trái để bắt đầu"
+        description="Nhấn vào bất kỳ Mã MC nào trong Cây minh chứng (TC 1 – TC 8) để tạo từ mẫu, biên tập OnlyOffice, tải lên hoặc xem lịch sử phiên bản."
+      />
+    );
+  }
+
+  if (loading && !evidence) {
+    return <SkeletonRows rows={6} />;
+  }
+
+  if (error) {
+    return <ErrorState message={error} onRetry={loadEvidence} />;
+  }
+
+  if (!evidence) {
+    return (
+      <EmptyState
+        title="Chọn một mã minh chứng ở cây bên trái để bắt đầu"
+        description="Không tìm thấy hồ sơ tương ứng trong bộ chuẩn hiện tại."
+      />
+    );
+  }
+
+  return (
+    <div className="flex flex-1 min-h-0 gap-4">
+      {/* Vùng nội dung chính của Soạn thảo & Dịch */}
+      <div className="flex-1 min-w-0 flex flex-col space-y-4">
+        <EvidenceHeader
+          evidence={evidence}
+          metaDrawerOpen={metaDrawerOpen}
+          onToggleMetaDrawer={() => setMetaDrawerOpen((v) => !v)}
+          onSubmitForApproval={handleSubmitForApproval}
+          onReplaceEvidence={handleReplaceEvidence}
+          onDownload={handleDownload}
+          onPreviewLatest={(ver) => setPreviewVersion(ver)}
+        />
+
+        <Tabs
+          activeTab={activeTab}
+          onChange={handleTabChange}
+          versionCount={evidence.versions?.length || 0}
+        />
+
+        <div className="flex-1 flex flex-col min-h-0">
+          {activeTab === "template" && (
+            <CreateFromTemplate
+              evidence={evidence}
+              onCreated={bumpDataVersion}
+              onDownload={handleDownload}
+              onOpenEditor={() => handleTabChange("editor")}
+            />
+          )}
+
+          {activeTab === "editor" && (
+            <EvidenceEditor
+              evidence={evidence}
+              onSaved={bumpDataVersion}
+              onSwitchToTemplate={() => handleTabChange("template")}
+            />
+          )}
+
+          {activeTab === "upload" && (
+            <UploadExternal
+              evidence={evidence}
+              onUploaded={bumpDataVersion}
+            />
+          )}
+
+          {activeTab === "history" && (
+            <VersionHistory
+              evidence={evidence}
+              onPreview={(ver) => setPreviewVersion(ver)}
+              onDownload={handleDownload}
+              onRestored={bumpDataVersion}
+              onSwitchToTemplate={() => handleTabChange("template")}
+            />
+          )}
+        </div>
+      </div>
+
+      {/* Ngăn kéo chi tiết bên phải vùng giữa (bật/tắt) */}
+      <EvidenceMetaDrawer
+        open={metaDrawerOpen}
+        evidence={evidence}
+        onClose={() => setMetaDrawerOpen(false)}
+        onUpdated={bumpDataVersion}
+      />
+
+      {/* Xem trước PDF inline */}
+      <PreviewDrawer
+        open={Boolean(previewVersion)}
+        evidence={evidence}
+        version={previewVersion}
+        onClose={() => setPreviewVersion(null)}
+        onDownload={handleDownload}
+      />
+    </div>
+  );
+}
