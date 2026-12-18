@@ -1,6 +1,41 @@
 import { create } from "zustand";
 import { CONTEXT_HIERARCHY, ROLES } from "../mock/contextData";
 
+const THEME_STORAGE_KEY = "qems_theme";
+const PROGRESS_STORAGE_KEY = "qems_progress_bar_visible";
+
+function readInitialTheme() {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "dark" || saved === "light") {
+      document.documentElement.classList.toggle("dark", saved === "dark");
+      return saved;
+    }
+  } catch {
+    // ignore storage access issues
+  }
+  return "light";
+}
+
+function readInitialProgressVisible() {
+  try {
+    const saved = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
+    if (saved === "false") return false;
+  } catch {
+    // ignore storage access issues
+  }
+  return true;
+}
+
+function applyThemeClass(theme) {
+  try {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // ignore storage access issues
+  }
+}
+
 function resolveCascade({ educationLevelId, majorId, programId, standardSetId }) {
   const levels = CONTEXT_HIERARCHY.educationLevels;
   const nextLevelId = levels.some((l) => l.id === educationLevelId)
@@ -50,6 +85,7 @@ export const useQemsStore = create((set, get) => ({
       }),
       selectedEvidenceId: null,
       dataVersion: state.dataVersion + 1,
+      lastSyncedAt: new Date().toISOString(),
     })),
   setMajor: (majorId) =>
     set((state) => ({
@@ -61,6 +97,7 @@ export const useQemsStore = create((set, get) => ({
       }),
       selectedEvidenceId: null,
       dataVersion: state.dataVersion + 1,
+      lastSyncedAt: new Date().toISOString(),
     })),
   setProgram: (programId) =>
     set((state) => ({
@@ -72,12 +109,14 @@ export const useQemsStore = create((set, get) => ({
       }),
       selectedEvidenceId: null,
       dataVersion: state.dataVersion + 1,
+      lastSyncedAt: new Date().toISOString(),
     })),
   setStandardSet: (standardSetId) =>
     set((state) => ({
       standardSetId,
       selectedEvidenceId: null,
       dataVersion: state.dataVersion + 1,
+      lastSyncedAt: new Date().toISOString(),
     })),
 
   // Vai trò / người dùng
@@ -87,11 +126,47 @@ export const useQemsStore = create((set, get) => ({
     set({ currentRole: found });
   },
 
-  // Bố cục 3 cột
+  // Bố cục 3 cột & chế độ toàn màn hình Biên tập
   leftCollapsed: false,
   rightCollapsed: false,
   toggleLeft: () => set((s) => ({ leftCollapsed: !s.leftCollapsed })),
   toggleRight: () => set((s) => ({ rightCollapsed: !s.rightCollapsed })),
+
+  editorFullscreen: false,
+  setEditorFullscreen: (editorFullscreen) => set({ editorFullscreen }),
+  toggleEditorFullscreen: () => set((s) => ({ editorFullscreen: !s.editorFullscreen })),
+
+  // Thanh tiến độ ngữ cảnh (tùy chọn ẩn)
+  progressBarVisible: readInitialProgressVisible(),
+  setProgressBarVisible: (visible) => {
+    try {
+      window.localStorage.setItem(PROGRESS_STORAGE_KEY, String(visible));
+    } catch {
+      // ignore storage issues
+    }
+    set({ progressBarVisible: visible });
+  },
+  toggleProgressBar: () => {
+    const next = !get().progressBarVisible;
+    get().setProgressBarVisible(next);
+  },
+
+  // Giao diện sáng / tối
+  theme: readInitialTheme(),
+  setTheme: (theme) => {
+    applyThemeClass(theme);
+    set({ theme });
+  },
+  toggleTheme: () => {
+    const next = get().theme === "dark" ? "light" : "dark";
+    applyThemeClass(next);
+    set({ theme: next });
+  },
+
+  // Hộp thoại phím tắt
+  shortcutsOpen: false,
+  setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+  toggleShortcuts: () => set((s) => ({ shortcutsOpen: !s.shortcutsOpen })),
 
   // Minh chứng đang chọn & tìm nhanh cây
   selectedEvidenceId: "ev-1",
@@ -101,7 +176,13 @@ export const useQemsStore = create((set, get) => ({
 
   // Đồng bộ dữ liệu toàn cục
   dataVersion: 0,
-  bumpDataVersion: () => set((s) => ({ dataVersion: s.dataVersion + 1 })),
+  lastSyncedAt: new Date().toISOString(),
+  bumpDataVersion: () =>
+    set((s) => ({
+      dataVersion: s.dataVersion + 1,
+      lastSyncedAt: new Date().toISOString(),
+    })),
+  markSynced: () => set({ lastSyncedAt: new Date().toISOString() }),
 
   // Toast tự tắt sau 4s
   toasts: [],

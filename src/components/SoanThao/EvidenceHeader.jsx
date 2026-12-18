@@ -141,34 +141,34 @@ export default function EvidenceHeader({
   };
 
   return (
-    <section className="rounded-xl border border-[#E5E9F0] bg-[#F5F7FA]/65 p-4 space-y-3">
+    <section className="rounded-xl border border-[var(--qems-border)] bg-[var(--qems-bg-subtle)] p-4 space-y-3">
       {/* Hàng 1: Breadcrumb bấm được + Thanh hành động */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav
           aria-label="Đường dẫn minh chứng"
-          className="flex items-center gap-1 text-xs text-[#6B7280] flex-wrap"
+          className="flex items-center gap-1 text-xs text-[var(--qems-text-muted)] flex-wrap"
         >
           <button
             type="button"
             onClick={handleBreadcrumbStandard}
-            className="font-medium hover:text-[#2563EB] hover:underline"
+            className="font-medium hover:text-[var(--qems-accent)] hover:underline"
           >
             {evidence.standardCode || "TC 1"}
           </button>
-          <ChevronRight className="w-3.5 h-3.5 text-[#9CA3AF]" />
+          <ChevronRight className="w-3.5 h-3.5 text-[var(--qems-text-faint)]" />
           <button
             type="button"
             onClick={handleBreadcrumbCriterion}
-            className="font-medium hover:text-[#2563EB] hover:underline"
+            className="font-medium hover:text-[var(--qems-accent)] hover:underline"
           >
             Tiêu chí {evidence.criterionCode}
           </button>
-          <ChevronRight className="w-3.5 h-3.5 text-[#9CA3AF]" />
+          <ChevronRight className="w-3.5 h-3.5 text-[var(--qems-text-faint)]" />
           <button
             type="button"
             onClick={handleBreadcrumbCode}
             title="Nhấn để sao chép Mã minh chứng"
-            className="font-mono font-bold text-[#2563EB] bg-[#EAF1FF] px-2 py-0.5 rounded hover:bg-[#DBEAFE] transition-colors"
+            className="font-mono font-bold text-[var(--qems-accent)] bg-[var(--qems-accent-soft)] px-2 py-0.5 rounded hover:opacity-90 transition-opacity"
           >
             {evidence.code}
           </button>
@@ -181,7 +181,7 @@ export default function EvidenceHeader({
             disabled={Boolean(submitDisabledReason)}
             title={submitDisabledReason || "Gửi phiên bản đang soạn lên phê duyệt"}
             onClick={() => onSubmitForApproval?.(latestVersion)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2563EB] rounded-lg hover:bg-[#1D4ED8] disabled:bg-[#CBD5E1] disabled:text-[#64748B] disabled:cursor-not-allowed transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[var(--qems-accent)] rounded-lg hover:bg-[var(--qems-accent-hover)] disabled:bg-[var(--qems-border-strong)] disabled:text-[var(--qems-text-muted)] disabled:cursor-not-allowed transition-colors"
           >
             <Send className="w-3.5 h-3.5" />
             Gửi duyệt
@@ -192,9 +192,9 @@ export default function EvidenceHeader({
             disabled={Boolean(replaceDisabledReason)}
             title={replaceDisabledReason || "Thay thế hồ sơ hiện hành bằng phiên bản mới"}
             onClick={() => onReplaceEvidence?.(latestVersion)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1F2937] bg-white border border-[#E5E9F0] rounded-lg hover:bg-[#F5F7FA] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg hover:bg-[var(--qems-bg-hover)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-[#6B7280]" />
+            <RefreshCw className="w-3.5 h-3.5 text-[var(--qems-text-muted)]" />
             Thay thế hồ sơ
           </button>
 
@@ -208,21 +208,21 @@ export default function EvidenceHeader({
                 setDownloadMenuOpen((v) => !v);
                 setMoreMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1F2937] bg-white border border-[#E5E9F0] rounded-lg hover:bg-[#F5F7FA] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg hover:bg-[var(--qems-bg-hover)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              <Download className="w-3.5 h-3.5 text-[#6B7280]" />
+              <Download className="w-3.5 h-3.5 text-[var(--qems-text-muted)]" />
               Tải xuống
-              <ChevronDown className="w-3.5 h-3.5 text-[#6B7280]" />
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--qems-text-muted)]" />
             </button>
             {downloadMenuOpen && latestVersion && (
-              <div className="absolute right-0 mt-1.5 w-44 bg-white border border-[#E5E9F0] rounded-xl shadow-lg py-1 z-30">
+              <div className="absolute right-0 mt-1.5 w-44 bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-xl shadow-lg py-1 z-30">
                 <button
                   type="button"
                   onClick={() => {
                     setDownloadMenuOpen(false);
                     onDownload?.(latestVersion, "docx");
                   }}
-                  className="w-full px-3 py-2 text-left text-xs text-[#1F2937] hover:bg-[#EAF1FF] hover:text-[#2563EB] flex items-center gap-2"
+                  className="w-full px-3 py-2 text-left text-xs text-[var(--qems-text-primary)] hover:bg-[var(--qems-accent-soft)] hover:text-[var(--qems-accent)] flex items-center gap-2"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   Tải bản Word (.docx)
@@ -233,7 +233,7 @@ export default function EvidenceHeader({
                     setDownloadMenuOpen(false);
                     onDownload?.(latestVersion, "pdf");
                   }}
-                  className="w-full px-3 py-2 text-left text-xs text-[#1F2937] hover:bg-[#EAF1FF] hover:text-[#2563EB] flex items-center gap-2"
+                  className="w-full px-3 py-2 text-left text-xs text-[var(--qems-text-primary)] hover:bg-[var(--qems-accent-soft)] hover:text-[var(--qems-accent)] flex items-center gap-2"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   Tải bản PDF (.pdf)
@@ -251,21 +251,21 @@ export default function EvidenceHeader({
                 setDownloadMenuOpen(false);
               }}
               title="Thao tác bổ sung"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#1F2937] bg-white border border-[#E5E9F0] rounded-lg hover:bg-[#F5F7FA] transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg hover:bg-[var(--qems-bg-hover)] transition-colors"
             >
-              <MoreHorizontal className="w-4 h-4 text-[#6B7280]" />
+              <MoreHorizontal className="w-4 h-4 text-[var(--qems-text-muted)]" />
               <span>Thêm</span>
             </button>
 
             {moreMenuOpen && (
-              <div className="absolute right-0 mt-1.5 w-56 bg-white border border-[#E5E9F0] rounded-xl shadow-lg py-1 z-30">
+              <div className="absolute right-0 mt-1.5 w-56 bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-xl shadow-lg py-1 z-30">
                 <button
                   type="button"
                   onClick={() => {
                     setMoreMenuOpen(false);
                     onToggleMetaDrawer?.();
                   }}
-                  className="w-full px-3 py-2 text-left text-xs text-[#1F2937] hover:bg-[#EAF1FF] hover:text-[#2563EB] flex items-center gap-2"
+                  className="w-full px-3 py-2 text-left text-xs text-[var(--qems-text-primary)] hover:bg-[var(--qems-accent-soft)] hover:text-[var(--qems-accent)] flex items-center gap-2"
                 >
                   <PanelRightOpen className="w-3.5 h-3.5" />
                   {metaDrawerOpen
@@ -279,7 +279,7 @@ export default function EvidenceHeader({
                       setMoreMenuOpen(false);
                       onPreviewLatest?.(latestVersion);
                     }}
-                    className="w-full px-3 py-2 text-left text-xs text-[#1F2937] hover:bg-[#EAF1FF] hover:text-[#2563EB] flex items-center gap-2"
+                    className="w-full px-3 py-2 text-left text-xs text-[var(--qems-text-primary)] hover:bg-[var(--qems-accent-soft)] hover:text-[var(--qems-accent)] flex items-center gap-2"
                   >
                     <Eye className="w-3.5 h-3.5" />
                     Xem trước bản mới nhất
@@ -291,7 +291,7 @@ export default function EvidenceHeader({
                     setMoreMenuOpen(false);
                     navigate("/phe-duyet-log");
                   }}
-                  className="w-full px-3 py-2 text-left text-xs text-[#1F2937] hover:bg-[#EAF1FF] hover:text-[#2563EB] flex items-center gap-2"
+                  className="w-full px-3 py-2 text-left text-xs text-[var(--qems-text-primary)] hover:bg-[var(--qems-accent-soft)] hover:text-[var(--qems-accent)] flex items-center gap-2"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   Đi tới Phê duyệt &amp; Log
@@ -307,8 +307,8 @@ export default function EvidenceHeader({
             title={metaDrawerOpen ? "Đóng ngăn chi tiết minh chứng" : "Mở ngăn chi tiết minh chứng"}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
               metaDrawerOpen
-                ? "bg-[#EAF1FF] text-[#2563EB] border-[#BFDBFE]"
-                : "bg-white text-[#6B7280] border-[#E5E9F0] hover:bg-[#F5F7FA] hover:text-[#1F2937]"
+                ? "bg-[var(--qems-accent-soft)] text-[var(--qems-accent)] border-[var(--qems-accent-border)]"
+                : "bg-[var(--qems-bg-surface)] text-[var(--qems-text-muted)] border-[var(--qems-border)] hover:bg-[var(--qems-bg-hover)] hover:text-[var(--qems-text-primary)]"
             }`}
           >
             <PanelRightOpen className="w-3.5 h-3.5" />
@@ -320,22 +320,22 @@ export default function EvidenceHeader({
       {/* Hàng 2: Tên minh chứng & thông tin phụ */}
       <div className="space-y-1.5">
         <div className="flex items-start gap-2.5 flex-wrap">
-          <h2 className="text-[15px] font-bold text-[#1F2937] leading-snug">
+          <h2 className="text-[15px] font-bold text-[var(--qems-text-primary)] leading-snug">
             {evidence.title}
           </h2>
           <StatusBadge status={evidence.status} />
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#6B7280]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--qems-text-muted)]">
           <span className="inline-flex items-center gap-1">
-            <User className="w-3.5 h-3.5 text-[#9CA3AF]" />
+            <User className="w-3.5 h-3.5 text-[var(--qems-text-faint)]" />
             Phụ trách:{" "}
-            <strong className="font-medium text-[#1F2937]">{evidence.assigneeName}</strong>
+            <strong className="font-medium text-[var(--qems-text-primary)]">{evidence.assigneeName}</strong>
           </span>
 
           <span
             className={`inline-flex items-center gap-1 tabular-nums ${
-              dueInfo.overdue ? "text-[#DC2626] font-semibold" : "text-[#6B7280]"
+              dueInfo.overdue ? "text-[var(--qems-danger)] font-semibold" : "text-[var(--qems-text-muted)]"
             }`}
           >
             <CalendarClock className="w-3.5 h-3.5" />
@@ -344,8 +344,8 @@ export default function EvidenceHeader({
           </span>
 
           {currentVersion && (
-            <span className="inline-flex items-center gap-1 text-[#15803D] font-medium">
-              <Star className="w-3.5 h-3.5 fill-[#16A34A] text-[#16A34A]" />
+            <span className="inline-flex items-center gap-1 text-[var(--qems-success)] font-medium">
+              <Star className="w-3.5 h-3.5 fill-[var(--qems-success)] text-[var(--qems-success)]" />
               Phiên bản hiện hành:{" "}
               <strong className="font-mono">v{currentVersion.versionNo}</strong>
             </span>

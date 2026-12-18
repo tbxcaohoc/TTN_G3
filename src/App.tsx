@@ -1,9 +1,20 @@
 import React from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import AppShell from "./layouts/AppShell";
+import ForbiddenPage from "./pages/ForbiddenPage";
+import NotFoundPage from "./pages/NotFoundPage";
 import PheDuyetLogPage from "./pages/PheDuyetLogPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
 import SoanThaoDichPage from "./pages/SoanThaoDichPage";
+import { useAuthStore } from "./store/useAuthStore";
+
+function RequireAdmin({ children }: { children: React.ReactNode }) {
+  const currentRole = useAuthStore((s) => s.currentRole);
+  if (currentRole?.id !== "admin") {
+    return <ForbiddenPage requiredPermission="Quản trị phân quyền (Admin)" />;
+  }
+  return <>{children}</>;
+}
 
 export default function App() {
   return (
@@ -19,8 +30,16 @@ export default function App() {
           <Route path="/ma-tran-doi-sanh" element={<PlaceholderPage title="Ma trận đối sánh" />} />
           <Route path="/kho-vat-ly" element={<PlaceholderPage title="Kho vật lý" />} />
           <Route path="/nganh-bo-chuan" element={<PlaceholderPage title="Ngành & Bộ chuẩn" />} />
-          <Route path="/phan-quyen" element={<PlaceholderPage title="Phân quyền" />} />
-          <Route path="*" element={<Navigate to="/soan-thao-dich" replace />} />
+          <Route
+            path="/phan-quyen"
+            element={
+              <RequireAdmin>
+                <PlaceholderPage title="Phân quyền" />
+              </RequireAdmin>
+            }
+          />
+          <Route path="/khong-du-quyen" element={<ForbiddenPage />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

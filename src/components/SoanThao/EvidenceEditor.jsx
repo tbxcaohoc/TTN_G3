@@ -10,12 +10,16 @@ import {
   Italic,
   Loader2,
   Lock,
+  Maximize2,
+  Minimize2,
   Save,
   Underline,
   XCircle,
 } from "lucide-react";
+import { isMockApiEnabled } from "../../api/client";
 import {
   abortEditSession,
+  fetchEditorConfig,
   openEditSession,
   saveEditorVersion,
   toggleRemoteEditLock,
@@ -47,6 +51,8 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
   const can = useAuthStore((s) => s.can);
   const addToast = useQemsStore((s) => s.addToast);
   const openConfirm = useQemsStore((s) => s.openConfirm);
+  const editorFullscreen = useQemsStore((s) => s.editorFullscreen);
+  const toggleEditorFullscreen = useQemsStore((s) => s.toggleEditorFullscreen);
 
   const canEditRole = can("edit");
   const latestVi =
@@ -111,6 +117,9 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
     try {
       if (activeVersion.languageCode !== "vi") {
         throw new Error("Chỉ mở trình biên tập OnlyOffice cho phiên bản Tiếng Việt (vi).");
+      }
+      if (!isMockApiEnabled()) {
+        await fetchEditorConfig(activeVersion.id);
       }
       const opened = await openEditSession({
         evidenceId: evidence.id,
@@ -212,12 +221,16 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
   const isReadOnly = !session || !canEditRole || isLockedByOther;
 
   return (
-    <div className="flex flex-col flex-1 min-h-[520px] space-y-3">
+    <div
+      className={`flex flex-col flex-1 space-y-3 ${
+        editorFullscreen ? "min-h-[calc(100vh-11rem)]" : "min-h-[520px]"
+      }`}
+    >
       {/* Banner đỏ nhạt khi người khác đang mở */}
       {isLockedByOther && (
-        <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-[#991B1B]">
+        <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-red-700 dark:text-red-300">
           <div className="flex items-center gap-2">
-            <Lock className="w-4 h-4 text-[#DC2626] shrink-0" />
+            <Lock className="w-4 h-4 text-[var(--qems-danger)] shrink-0" />
             <span>
               <strong>
                 Đang được {evidence.remoteLock.editorName} chỉnh sửa từ{" "}
@@ -230,7 +243,7 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
             type="button"
             disabled={togglingLock}
             onClick={handleToggleRemoteLock}
-            className="shrink-0 px-2.5 py-1 rounded-md bg-white border border-[#FECACA] text-[#B91C1C] font-medium hover:bg-[#FEE2E2]"
+            className="shrink-0 px-2.5 py-1 rounded-md bg-[var(--qems-bg-surface)] border border-red-500/35 text-[var(--qems-danger)] font-medium hover:bg-red-500/15"
           >
             Bỏ giả lập khóa
           </button>
@@ -238,7 +251,7 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
       )}
 
       {/* Thanh trạng thái phiên */}
-      <div className="rounded-xl border border-[#E5E9F0] bg-[#F5F7FA] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-xl border border-[var(--qems-border)] bg-[var(--qems-bg-subtle)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 flex-wrap text-xs">
           <select
             value={activeVersion.id}
@@ -250,7 +263,7 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
               setContent(found?.contentPreview || "");
               setSavedConfirmed(false);
             }}
-            className="h-8 px-2.5 font-mono text-xs bg-white border border-[#E5E9F0] rounded-lg disabled:opacity-60"
+            className="h-8 px-2.5 font-mono text-xs bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)] border border-[var(--qems-border)] rounded-lg disabled:opacity-60"
           >
             {evidence.versions.map((v) => (
               <option key={v.id} value={v.id}>
@@ -261,22 +274,22 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
 
           {session ? (
             <>
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#15803D] bg-[#DCFCE7] border border-[#BBF7D0] px-2.5 py-1 rounded-md">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 rounded-md">
                 <Edit3 className="w-3.5 h-3.5" />
                 Đang chỉnh sửa v{activeVersion.versionNo} — bạn đang mở
               </span>
-              <span className="inline-flex items-center gap-1 font-mono text-[#374151] bg-white border border-[#E5E9F0] px-2 py-1 rounded-md tabular-nums">
-                <Clock className="w-3.5 h-3.5 text-[#2563EB]" />
+              <span className="inline-flex items-center gap-1 font-mono text-[var(--qems-text-secondary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] px-2 py-1 rounded-md tabular-nums">
+                <Clock className="w-3.5 h-3.5 text-[var(--qems-accent)]" />
                 {formatElapsed(elapsedSec)}
               </span>
             </>
           ) : savedConfirmed ? (
-            <span className="inline-flex items-center gap-1.5 font-semibold text-[#15803D] bg-[#DCFCE7] border border-[#BBF7D0] px-2.5 py-1 rounded-md">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 rounded-md">
               <CheckCircle2 className="w-3.5 h-3.5" />
               Đã lưu vào kho
             </span>
           ) : (
-            <span className="text-[#6B7280]">
+            <span className="text-[var(--qems-text-muted)]">
               Chế độ chỉ xem · Chọn <strong>Mở để biên tập</strong> để chiếm khóa phiên.
             </span>
           )}
@@ -289,7 +302,7 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
                 type="button"
                 disabled={togglingLock}
                 onClick={handleToggleRemoteLock}
-                className="px-2.5 py-1.5 text-[11px] font-medium text-[#6B7280] bg-white border border-[#E5E9F0] rounded-lg hover:text-[#1F2937]"
+                className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--qems-text-muted)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg hover:text-[var(--qems-text-primary)]"
               >
                 {isLockedByOther ? "Giải phóng khóa mẫu" : "Thử khóa người khác"}
               </button>
@@ -304,7 +317,7 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
                     : "Mở phiên biên tập OnlyOffice"
                 }
                 onClick={handleOpenSession}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#2563EB] rounded-lg hover:bg-[#1D4ED8] disabled:bg-[#CBD5E1] disabled:text-[#64748B] disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[var(--qems-accent)] rounded-lg hover:bg-[var(--qems-accent-hover)] disabled:bg-[var(--qems-border)] disabled:text-[var(--qems-text-muted)] disabled:cursor-not-allowed"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 Mở để biên tập
@@ -312,12 +325,12 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
             </>
           ) : (
             <>
-              <label className="inline-flex items-center gap-1.5 text-[11px] text-[#6B7280] mr-1 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--qems-text-muted)] mr-1 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={simulateSaveError}
                   onChange={(e) => setSimulateSaveError(e.target.checked)}
-                  className="rounded border-[#CBD5E1]"
+                  className="rounded border-[var(--qems-border-strong)]"
                 />
                 Thử lỗi lưu
               </label>
@@ -325,7 +338,7 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
                 type="button"
                 disabled={saving}
                 onClick={handleCloseWithoutSaving}
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[#DC2626] bg-white border border-[#FECACA] rounded-lg hover:bg-[#FEF2F2] disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[var(--qems-danger)] bg-[var(--qems-bg-surface)] border border-red-500/35 rounded-lg hover:bg-red-500/10 disabled:opacity-50"
               >
                 <XCircle className="w-3.5 h-3.5" />
                 Đóng không lưu
@@ -334,7 +347,7 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
                 type="button"
                 disabled={saving}
                 onClick={handleSaveNewVersion}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#2563EB] rounded-lg hover:bg-[#1D4ED8] disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[var(--qems-accent)] rounded-lg hover:bg-[var(--qems-accent-hover)] disabled:opacity-60"
               >
                 {saving ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -345,29 +358,56 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
               </button>
             </>
           )}
+
+          <button
+            type="button"
+            onClick={toggleEditorFullscreen}
+            title={
+              editorFullscreen
+                ? "Thoát chế độ toàn màn hình (F11 / Esc)"
+                : "Mở rộng toàn màn hình trình biên tập (F11)"
+            }
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+              editorFullscreen
+                ? "bg-[var(--qems-accent-soft)] text-[var(--qems-accent)] border-[var(--qems-accent-border)]"
+                : "bg-[var(--qems-bg-surface)] text-[var(--qems-text-secondary)] border-[var(--qems-border)] hover:bg-[var(--qems-bg-hover)] hover:text-[var(--qems-text-primary)]"
+            }`}
+          >
+            {editorFullscreen ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>Thoát toàn màn hình</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>Toàn màn hình</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
       {saveError && (
-        <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 flex items-start gap-2 text-xs text-[#991B1B]">
-          <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
+        <div className="rounded-lg border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 flex items-start gap-2 text-xs text-red-700 dark:text-red-300">
+          <AlertCircle className="w-4 h-4 text-[var(--qems-danger)] shrink-0 mt-0.5" />
           <span>{saveError}</span>
         </div>
       )}
 
       {/* Khung OnlyOffice DOCX chiếm tối đa chiều cao còn lại */}
-      <div className="flex-1 flex flex-col rounded-xl border border-[#E5E9F0] overflow-hidden bg-[#ECEFF4]">
+      <div className="flex-1 flex flex-col rounded-xl border border-[var(--qems-border)] overflow-hidden bg-[var(--qems-bg-subtle)]">
         {/* Ribbon công cụ giả lập OnlyOffice */}
-        <div className="px-3 py-2 bg-white border-b border-[#E5E9F0] flex items-center justify-between gap-2 flex-wrap text-xs">
+        <div className="px-3 py-2 bg-[var(--qems-bg-surface)] border-b border-[var(--qems-border)] flex items-center justify-between gap-2 flex-wrap text-xs">
           <div className="flex items-center gap-1">
-            <span className="px-2 py-1 rounded bg-[#EAF1FF] text-[#2563EB] font-semibold mr-2">
+            <span className="px-2 py-1 rounded bg-[var(--qems-accent-soft)] text-[var(--qems-accent)] font-semibold mr-2">
               OnlyOffice DOCX
             </span>
             <button
               type="button"
               disabled={isReadOnly}
               onClick={() => setContent((c) => `${c}\n[In đậm] `)}
-              className="p-1.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40"
+              className="p-1.5 rounded text-[var(--qems-text-secondary)] hover:bg-[var(--qems-bg-hover)] disabled:opacity-40"
               title="In đậm"
             >
               <Bold className="w-3.5 h-3.5" />
@@ -376,7 +416,7 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
               type="button"
               disabled={isReadOnly}
               onClick={() => setContent((c) => `${c}\n[In nghiêng] `)}
-              className="p-1.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40"
+              className="p-1.5 rounded text-[var(--qems-text-secondary)] hover:bg-[var(--qems-bg-hover)] disabled:opacity-40"
               title="In nghiêng"
             >
               <Italic className="w-3.5 h-3.5" />
@@ -384,16 +424,16 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
             <button
               type="button"
               disabled={isReadOnly}
-              className="p-1.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40"
+              className="p-1.5 rounded text-[var(--qems-text-secondary)] hover:bg-[var(--qems-bg-hover)] disabled:opacity-40"
               title="Gạch chân"
             >
               <Underline className="w-3.5 h-3.5" />
             </button>
-            <span className="h-4 w-px bg-[#E5E9F0] mx-1" />
+            <span className="h-4 w-px bg-[var(--qems-border)] mx-1" />
             <button
               type="button"
               disabled={isReadOnly}
-              className="p-1.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40"
+              className="p-1.5 rounded text-[var(--qems-text-secondary)] hover:bg-[var(--qems-bg-hover)] disabled:opacity-40"
               title="Căn trái"
             >
               <AlignLeft className="w-3.5 h-3.5" />
@@ -401,38 +441,38 @@ export default function EvidenceEditor({ evidence, onSaved, onSwitchToTemplate }
             <button
               type="button"
               disabled={isReadOnly}
-              className="p-1.5 rounded hover:bg-[#F5F7FA] disabled:opacity-40"
+              className="p-1.5 rounded text-[var(--qems-text-secondary)] hover:bg-[var(--qems-bg-hover)] disabled:opacity-40"
               title="Căn giữa"
             >
               <AlignCenter className="w-3.5 h-3.5" />
             </button>
           </div>
-          <span className="font-mono text-[11px] text-[#6B7280]">
+          <span className="font-mono text-[11px] text-[var(--qems-text-muted)]">
             document.key: {activeVersion.sha256?.slice(0, 16)}
           </span>
         </div>
 
         {/* Trang văn bản A4 */}
         <div className="flex-1 p-5 overflow-y-auto qems-scroll flex justify-center">
-          <div className="w-full max-w-3xl bg-white rounded-md shadow-sm border border-[#E5E9F0] p-6 flex flex-col min-h-[380px]">
+          <div className="w-full max-w-3xl bg-[var(--qems-bg-surface)] rounded-md shadow-sm border border-[var(--qems-border)] p-6 flex flex-col min-h-[380px]">
             <textarea
               value={content}
               readOnly={isReadOnly}
               onChange={(e) => setContent(e.target.value)}
-              className={`w-full flex-1 min-h-[300px] resize-none text-sm leading-7 focus:outline-none ${
-                isReadOnly ? "text-[#4B5563] cursor-not-allowed bg-white" : "text-[#1F2937]"
+              className={`w-full flex-1 min-h-[300px] resize-none text-sm leading-7 bg-transparent focus:outline-none ${
+                isReadOnly ? "text-[var(--qems-text-muted)] cursor-not-allowed" : "text-[var(--qems-text-primary)]"
               }`}
               placeholder="Nội dung tài liệu DOCX..."
             />
 
             {session && (
-              <div className="pt-3 mt-3 border-t border-[#E5E9F0]">
+              <div className="pt-3 mt-3 border-t border-[var(--qems-border)]">
                 <input
                   type="text"
                   value={changeNote}
                   onChange={(e) => setChangeNote(e.target.value)}
                   placeholder="Ghi chú thay đổi cho phiên bản mới (tuỳ chọn)..."
-                  className="w-full h-8 px-3 text-xs bg-[#F5F7FA] border border-[#E5E9F0] rounded-lg focus:outline-none focus:bg-white focus:border-[#2563EB]"
+                  className="w-full h-8 px-3 text-xs bg-[var(--qems-bg-subtle)] text-[var(--qems-text-primary)] border border-[var(--qems-border)] rounded-lg focus:outline-none focus:bg-[var(--qems-bg-surface)] focus:border-[var(--qems-accent)]"
                 />
               </div>
             )}

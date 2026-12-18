@@ -63,6 +63,7 @@ export default function UploadExternal({ evidence, onUploaded }) {
       ...prev,
       {
         id: `q-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+        file: fileMeta.file || null,
         name,
         size: fileMeta.size || 245760,
         forcedSha256: fileMeta.forcedSha256 || null,
@@ -74,7 +75,7 @@ export default function UploadExternal({ evidence, onUploaded }) {
 
   const handleFilesSelected = (fileList) => {
     Array.from(fileList || []).forEach((file) => {
-      validateAndEnqueue({ name: file.name, size: file.size });
+      validateAndEnqueue({ file, name: file.name, size: file.size });
     });
   };
 
@@ -101,6 +102,7 @@ export default function UploadExternal({ evidence, onUploaded }) {
 
         const res = await uploadExternalFile({
           evidenceId: evidence.id,
+          file: item.file,
           fileName: item.name,
           fileSize: item.size,
           forcedSha256: item.forcedSha256,
@@ -157,17 +159,17 @@ export default function UploadExternal({ evidence, onUploaded }) {
         onDrop={handleDrop}
         className={`rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
           isDragging
-            ? "border-[#2563EB] bg-[#EAF1FF]/50"
-            : "border-[#CBD5E1] bg-[#F5F7FA]/60"
+            ? "border-[var(--qems-accent)] bg-[var(--qems-accent-soft)]"
+            : "border-[var(--qems-border-strong)] bg-[var(--qems-bg-subtle)]"
         }`}
       >
-        <div className="w-11 h-11 rounded-xl bg-[#EAF1FF] text-[#2563EB] flex items-center justify-center mx-auto mb-2.5">
+        <div className="w-11 h-11 rounded-xl bg-[var(--qems-accent-soft)] text-[var(--qems-accent)] flex items-center justify-center mx-auto mb-2.5">
           <Upload className="w-5 h-5" />
         </div>
-        <p className="text-sm font-semibold text-[#1F2937]">
+        <p className="text-sm font-semibold text-[var(--qems-text-primary)]">
           Kéo-thả tập tin .docx hoặc .pdf vào đây (tối đa 50 MB)
         </p>
-        <p className="text-xs text-[#6B7280] mt-1">
+        <p className="text-xs text-[var(--qems-text-muted)] mt-1">
           Từ chối định dạng chứa macro (.docm) và tự động đối chiếu trùng SHA-256.
         </p>
 
@@ -180,8 +182,8 @@ export default function UploadExternal({ evidence, onUploaded }) {
             }
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors ${
               canUpload
-                ? "text-white bg-[#2563EB] hover:bg-[#1D4ED8] cursor-pointer"
-                : "bg-[#CBD5E1] text-[#64748B] cursor-not-allowed"
+                ? "text-white bg-[var(--qems-accent)] hover:bg-[var(--qems-accent-hover)] cursor-pointer"
+                : "bg-[var(--qems-border-strong)] text-[var(--qems-text-muted)] cursor-not-allowed"
             }`}
           >
             <Upload className="w-3.5 h-3.5" />
@@ -208,7 +210,7 @@ export default function UploadExternal({ evidence, onUploaded }) {
                 size: 1458200,
               })
             }
-            className="px-3 py-2 text-xs font-medium text-[#1F2937] bg-white border border-[#E5E9F0] rounded-lg hover:bg-[#F5F7FA] disabled:opacity-50"
+            className="px-3 py-2 text-xs font-medium text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg hover:bg-[var(--qems-bg-hover)] disabled:opacity-50"
           >
             + Tệp PDF mẫu
           </button>
@@ -264,37 +266,37 @@ export default function UploadExternal({ evidence, onUploaded }) {
 
       {/* Danh sách file chờ + thanh tiến trình */}
       {queue.length > 0 && (
-        <div className="rounded-xl border border-[#E5E9F0] divide-y divide-[#E5E9F0] bg-white">
+        <div className="rounded-xl border border-[var(--qems-border)] divide-y divide-[var(--qems-border)] bg-[var(--qems-bg-surface)]">
           {queue.map((item) => (
             <div key={item.id} className="p-3 flex items-center gap-3 text-xs">
-              <FileText className="w-4 h-4 text-[#2563EB] shrink-0" />
+              <FileText className="w-4 h-4 text-[var(--qems-accent)] shrink-0" />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono font-medium text-[#1F2937] truncate">
+                  <span className="font-mono font-medium text-[var(--qems-text-primary)] truncate">
                     {item.name}
                   </span>
-                  <span className="text-[#6B7280] tabular-nums shrink-0">
+                  <span className="text-[var(--qems-text-muted)] tabular-nums shrink-0">
                     {formatSize(item.size)}
                   </span>
                 </div>
-                <div className="mt-1.5 h-1.5 w-full bg-[#E5E9F0] rounded-full overflow-hidden">
+                <div className="mt-1.5 h-1.5 w-full bg-[var(--qems-border)] rounded-full overflow-hidden">
                   <div
                     className={`h-full transition-all duration-300 ${
-                      item.status === "done" ? "bg-[#16A34A]" : "bg-[#2563EB]"
+                      item.status === "done" ? "bg-[var(--qems-success)]" : "bg-[var(--qems-accent)]"
                     }`}
                     style={{ width: `${item.progress}%` }}
                   />
                 </div>
               </div>
               {item.status === "done" ? (
-                <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[var(--qems-success)] shrink-0" />
               ) : (
                 <button
                   type="button"
                   disabled={uploading}
                   onClick={() => setQueue((prev) => prev.filter((q) => q.id !== item.id))}
                   aria-label="Xóa khỏi hàng chờ"
-                  className="p-1 text-[#6B7280] hover:text-[#DC2626]"
+                  className="p-1 text-[var(--qems-text-muted)] hover:text-[var(--qems-danger)]"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -307,20 +309,20 @@ export default function UploadExternal({ evidence, onUploaded }) {
       {/* Ngôn ngữ + Ghi chú + Nút Tải lên */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div>
-          <label className="block text-xs font-medium text-[#374151] mb-1">
+          <label className="block text-xs font-medium text-[var(--qems-text-secondary)] mb-1">
             Ngôn ngữ tập tin
           </label>
           <select
             value={languageCode}
             onChange={(e) => setLanguageCode(e.target.value)}
-            className="w-full h-9 px-3 text-xs bg-white border border-[#E5E9F0] rounded-lg focus:outline-none focus:border-[#2563EB]"
+            className="w-full h-9 px-3 text-xs bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)] border border-[var(--qems-border)] rounded-lg focus:outline-none focus:border-[var(--qems-accent)]"
           >
             <option value="vi">Tiếng Việt (mặc định)</option>
             <option value="en">Tiếng Anh (bản dịch)</option>
           </select>
         </div>
         <div className="md:col-span-2">
-          <label className="block text-xs font-medium text-[#374151] mb-1">
+          <label className="block text-xs font-medium text-[var(--qems-text-secondary)] mb-1">
             Ghi chú phiên bản
           </label>
           <input
@@ -328,7 +330,7 @@ export default function UploadExternal({ evidence, onUploaded }) {
             value={changeNote}
             onChange={(e) => setChangeNote(e.target.value)}
             placeholder="Ví dụ: Bản scan PDF có chữ ký và dấu đỏ của Hiệu trưởng..."
-            className="w-full h-9 px-3 text-xs border border-[#E5E9F0] rounded-lg focus:outline-none focus:border-[#2563EB]"
+            className="w-full h-9 px-3 text-xs bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)] border border-[var(--qems-border)] rounded-lg focus:outline-none focus:border-[var(--qems-accent)]"
           />
         </div>
       </div>

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -16,6 +16,7 @@ import {
   approveEvidence,
   batchApproveEvidences,
   fetchEvidences,
+  isRequestCanceled,
   rejectEvidence,
 } from "../../api/evidenceService";
 import { useAuthStore } from "../../store/useAuthStore";
@@ -83,25 +84,47 @@ export default function ApprovalLogTable() {
   const [drawerEvidence, setDrawerEvidence] = useState(null);
   const [batchBusy, setBatchBusy] = useState(false);
 
-  const loadRows = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const data = await fetchEvidences({ standardSetId, programId });
-      setRows(data);
-      // Đồng bộ ngăn kéo nếu đang mở
-      setDrawerEvidence((prev) =>
-        prev ? data.find((item) => item.id === prev.id) || null : null
-      );
-    } catch (err) {
-      setError(err?.message || "Không thể tải danh sách hàng chờ phê duyệt.");
-    } finally {
-      setLoading(false);
-    }
-  }, [standardSetId, programId]);
+  const activeControllerRef = useRef(null);
+
+  const loadRows = useCallback(
+    async (externalSignal) => {
+      let localController = null;
+      if (!externalSignal) {
+        activeControllerRef.current?.abort();
+        localController = new AbortController();
+        activeControllerRef.current = localController;
+      }
+      const signal = externalSignal || localController?.signal;
+
+      setLoading(true);
+      setError("");
+      try {
+        const data = await fetchEvidences({ standardSetId, programId }, { signal });
+        if (signal?.aborted) return;
+        setRows(data);
+        // Đồng bộ ngăn kéo nếu đang mở
+        setDrawerEvidence((prev) =>
+          prev ? data.find((item) => item.id === prev.id) || null : null
+        );
+      } catch (err) {
+        if (isRequestCanceled(err)) return;
+        setError(err?.message || "Không thể tải danh sách hàng chờ phê duyệt.");
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [standardSetId, programId]
+  );
 
   useEffect(() => {
-    loadRows();
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+    loadRows(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [loadRows, dataVersion]);
 
   const assigneeOptions = useMemo(() => {
@@ -210,6 +233,7 @@ export default function ApprovalLogTable() {
     try {
       await approveEvidence({
         evidenceId: ev.id,
+        approvalEventId: ev.approvalEventId,
         versionId: latest.id,
         actorName: currentRole.userName,
       });
@@ -245,6 +269,7 @@ export default function ApprovalLogTable() {
       onConfirm: async (reason) => {
         await rejectEvidence({
           evidenceId: ev.id,
+          approvalEventId: ev.approvalEventId,
           versionId: latest.id,
           reason,
           actorName: currentRole.userName,
@@ -277,6 +302,7 @@ export default function ApprovalLogTable() {
           const { count } = await batchApproveEvidences({
             items: targets.map((t) => ({
               evidenceId: t.id,
+              approvalEventId: t.approvalEventId,
               versionId: t.versions[0].id,
             })),
             actorName: currentRole.userName,
@@ -319,13 +345,13 @@ export default function ApprovalLogTable() {
       {/* Thanh lọc: tìm kiếm, trạng thái, người phụ trách, khoảng ngày */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
         <div className="lg:col-span-3 relative">
-          <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-[var(--qems-text-faint)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Tìm Mã MC, tên minh chứng..."
-            className="w-full h-9 pl-8 pr-3 text-xs bg-[#F5F7FA] border border-[#E5E9F0] rounded-lg focus:outline-none focus:bg-white focus:border-[#2563EB]"
+            className="w-full h-9 pl-8 pr-3 text-xs text-[var(--qems-text-primary)] bg-[var(--qems-bg-subtle)] border border-[var(--qems-border)] rounded-lg focus:outline-none focus:bg-[var(--qems-bg-surface)] focus:border-[var(--qems-accent)]"
           />
         </div>
 
@@ -334,7 +360,7 @@ export default function ApprovalLogTable() {
             aria-label="Lọc theo trạng thái"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full h-9 px-2.5 text-xs bg-white border border-[#E5E9F0] rounded-lg focus:outline-none focus:border-[#2563EB]"
+            className="w-full h-9 px-2.5 text-xs text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg focus:outline-none focus:border-[var(--qems-accent)]"
           >
             {STATUS_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -349,7 +375,7 @@ export default function ApprovalLogTable() {
             aria-label="Lọc theo người phụ trách"
             value={assigneeFilter}
             onChange={(e) => setAssigneeFilter(e.target.value)}
-            className="w-full h-9 px-2.5 text-xs bg-white border border-[#E5E9F0] rounded-lg focus:outline-none focus:border-[#2563EB]"
+            className="w-full h-9 px-2.5 text-xs text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg focus:outline-none focus:border-[var(--qems-accent)]"
           >
             <option value="ALL">Tất cả người phụ trách</option>
             {assigneeOptions.map((name) => (
@@ -366,22 +392,22 @@ export default function ApprovalLogTable() {
             aria-label="Từ ngày"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="flex-1 min-w-0 h-9 px-2 text-xs bg-white border border-[#E5E9F0] rounded-lg focus:outline-none focus:border-[#2563EB]"
+            className="flex-1 min-w-0 h-9 px-2 text-xs text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg focus:outline-none focus:border-[var(--qems-accent)]"
           />
-          <span className="text-xs text-[#9CA3AF]">–</span>
+          <span className="text-xs text-[var(--qems-text-faint)]">–</span>
           <input
             type="date"
             aria-label="Đến ngày"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="flex-1 min-w-0 h-9 px-2 text-xs bg-white border border-[#E5E9F0] rounded-lg focus:outline-none focus:border-[#2563EB]"
+            className="flex-1 min-w-0 h-9 px-2 text-xs text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg focus:outline-none focus:border-[var(--qems-accent)]"
           />
           {hasActiveFilter && (
             <button
               type="button"
               onClick={resetFilters}
               title="Xóa bộ lọc"
-              className="h-9 px-2.5 text-xs text-[#6B7280] bg-[#F5F7FA] border border-[#E5E9F0] rounded-lg hover:text-[#1F2937]"
+              className="h-9 px-2.5 text-xs text-[var(--qems-text-muted)] bg-[var(--qems-bg-subtle)] border border-[var(--qems-border)] rounded-lg hover:text-[var(--qems-text-primary)]"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -393,7 +419,7 @@ export default function ApprovalLogTable() {
       {loading ? (
         <SkeletonRows rows={8} />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadRows} />
+        <ErrorState message={error} onRetry={() => loadRows()} />
       ) : filteredAndSorted.length === 0 ? (
         <EmptyState
           title="Không có hồ sơ nào trong hàng chờ"
@@ -403,10 +429,10 @@ export default function ApprovalLogTable() {
         />
       ) : (
         <>
-          <div className="overflow-x-auto border border-[#E5E9F0] rounded-xl">
+          <div className="overflow-x-auto border border-[var(--qems-border)] rounded-xl">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#F5F7FA] border-b border-[#E5E9F0] text-xs font-semibold text-[#6B7280]">
+                <tr className="bg-[var(--qems-bg-subtle)] border-b border-[var(--qems-border)] text-xs font-semibold text-[var(--qems-text-muted)]">
                   <th className="py-2.5 px-3 w-10 text-center">
                     <input
                       type="checkbox"
@@ -414,14 +440,14 @@ export default function ApprovalLogTable() {
                       disabled={pageSubmittedIds.length === 0}
                       onChange={toggleSelectAllPage}
                       aria-label="Chọn tất cả hồ sơ Chờ duyệt trong trang"
-                      className="rounded border-[#CBD5E1] text-[#2563EB] cursor-pointer disabled:opacity-40"
+                      className="rounded border-[var(--qems-border-strong)] text-[var(--qems-accent)] cursor-pointer disabled:opacity-40"
                     />
                   </th>
                   <th className="py-2.5 px-3 whitespace-nowrap">
                     <button
                       type="button"
                       onClick={() => handleSort("code")}
-                      className="inline-flex items-center gap-1 hover:text-[#1F2937]"
+                      className="inline-flex items-center gap-1 hover:text-[var(--qems-text-primary)]"
                     >
                       Mã MC {renderSortIcon("code")}
                     </button>
@@ -430,7 +456,7 @@ export default function ApprovalLogTable() {
                     <button
                       type="button"
                       onClick={() => handleSort("title")}
-                      className="inline-flex items-center gap-1 hover:text-[#1F2937]"
+                      className="inline-flex items-center gap-1 hover:text-[var(--qems-text-primary)]"
                     >
                       Tên minh chứng {renderSortIcon("title")}
                     </button>
@@ -439,7 +465,7 @@ export default function ApprovalLogTable() {
                     <button
                       type="button"
                       onClick={() => handleSort("assigneeName")}
-                      className="inline-flex items-center gap-1 hover:text-[#1F2937]"
+                      className="inline-flex items-center gap-1 hover:text-[var(--qems-text-primary)]"
                     >
                       Phụ trách {renderSortIcon("assigneeName")}
                     </button>
@@ -448,7 +474,7 @@ export default function ApprovalLogTable() {
                     <button
                       type="button"
                       onClick={() => handleSort("versionNo")}
-                      className="inline-flex items-center gap-1 hover:text-[#1F2937]"
+                      className="inline-flex items-center gap-1 hover:text-[var(--qems-text-primary)]"
                     >
                       Phiên bản {renderSortIcon("versionNo")}
                     </button>
@@ -457,7 +483,7 @@ export default function ApprovalLogTable() {
                     <button
                       type="button"
                       onClick={() => handleSort("status")}
-                      className="inline-flex items-center gap-1 hover:text-[#1F2937]"
+                      className="inline-flex items-center gap-1 hover:text-[var(--qems-text-primary)]"
                     >
                       Trạng thái {renderSortIcon("status")}
                     </button>
@@ -466,7 +492,7 @@ export default function ApprovalLogTable() {
                     <button
                       type="button"
                       onClick={() => handleSort("submittedAt")}
-                      className="inline-flex items-center gap-1 hover:text-[#1F2937]"
+                      className="inline-flex items-center gap-1 hover:text-[var(--qems-text-primary)]"
                     >
                       Ngày gửi {renderSortIcon("submittedAt")}
                     </button>
@@ -475,7 +501,7 @@ export default function ApprovalLogTable() {
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-[#E5E9F0] text-xs">
+              <tbody className="divide-y divide-[var(--qems-border)] text-xs">
                 {pageRows.map((ev) => {
                   const latest = ev.versions?.[0];
                   const isSubmitted = ev.status === "SUBMITTED";
@@ -498,7 +524,7 @@ export default function ApprovalLogTable() {
                       key={ev.id}
                       onClick={() => setDrawerEvidence(ev)}
                       className={`cursor-pointer transition-colors ${
-                        checked ? "bg-[#EAF1FF]/45" : "hover:bg-[#F5F7FA]/80"
+                        checked ? "bg-[var(--qems-accent-soft)]/50" : "hover:bg-[var(--qems-bg-hover)]/80"
                       }`}
                     >
                       <td
@@ -516,30 +542,30 @@ export default function ApprovalLogTable() {
                           }
                           onChange={() => toggleSelectRow(ev.id)}
                           aria-label={`Chọn ${ev.code}`}
-                          className="rounded border-[#CBD5E1] text-[#2563EB] cursor-pointer disabled:opacity-35"
+                          className="rounded border-[var(--qems-border-strong)] text-[var(--qems-accent)] cursor-pointer disabled:opacity-35"
                         />
                       </td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-[#2563EB] whitespace-nowrap">
+                      <td className="py-2.5 px-3 font-mono font-bold text-[var(--qems-accent)] whitespace-nowrap">
                         {ev.code}
                       </td>
                       <td className="py-2.5 px-3 max-w-sm">
-                        <p className="font-medium text-[#1F2937] line-clamp-1">{ev.title}</p>
+                        <p className="font-medium text-[var(--qems-text-primary)] line-clamp-1">{ev.title}</p>
                         {ev.status === "REJECTED" && ev.rejectReason && (
-                          <p className="text-[11px] text-[#DC2626] truncate mt-0.5">
+                          <p className="text-[11px] text-[var(--qems-danger)] truncate mt-0.5">
                             Lý do: {ev.rejectReason}
                           </p>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-[#374151] whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-[var(--qems-text-secondary)] whitespace-nowrap">
                         {ev.assigneeName}
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-[#374151] whitespace-nowrap">
+                      <td className="py-2.5 px-3 font-mono text-[var(--qems-text-secondary)] whitespace-nowrap">
                         {latest ? `v${latest.versionNo}` : "—"}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         <StatusBadge status={ev.status} />
                       </td>
-                      <td className="py-2.5 px-3 text-[#6B7280] tabular-nums whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-[var(--qems-text-muted)] tabular-nums whitespace-nowrap">
                         {formatDateShort(ev.submittedAt || ev.updatedAt)}
                       </td>
                       <td
@@ -550,7 +576,7 @@ export default function ApprovalLogTable() {
                           <button
                             type="button"
                             onClick={() => setDrawerEvidence(ev)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[#1F2937] bg-white border border-[#E5E9F0] hover:bg-[#EAF1FF] hover:text-[#2563EB]"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] hover:bg-[var(--qems-accent-soft)] hover:text-[var(--qems-accent)]"
                           >
                             <Eye className="w-3 h-3" />
                             Xem
@@ -561,7 +587,7 @@ export default function ApprovalLogTable() {
                             disabled={Boolean(approveReason)}
                             title={approveReason || "Phê duyệt hồ sơ này"}
                             onClick={() => handleApproveOne(ev)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] disabled:bg-[#E5E7EB] disabled:text-[#9CA3AF] disabled:cursor-not-allowed"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] disabled:bg-[var(--qems-border)] disabled:text-[var(--qems-text-faint)] disabled:cursor-not-allowed"
                           >
                             <CheckCircle2 className="w-3 h-3" />
                             Duyệt
@@ -572,7 +598,7 @@ export default function ApprovalLogTable() {
                             disabled={Boolean(rejectReasonTip)}
                             title={rejectReasonTip || "Trả lại hồ sơ (bắt buộc nhập lý do)"}
                             onClick={() => handleRejectOne(ev)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium text-[#DC2626] bg-white border border-[#FECACA] hover:bg-[#FEF2F2] disabled:border-[#E5E7EB] disabled:text-[#9CA3AF] disabled:bg-[#F9FAFB] disabled:cursor-not-allowed"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium text-[#DC2626] bg-[var(--qems-bg-surface)] border border-[#FECACA] dark:border-red-900 hover:bg-[#FEF2F2] dark:hover:bg-red-950/40 disabled:border-[var(--qems-border)] disabled:text-[var(--qems-text-faint)] disabled:bg-[var(--qems-bg-subtle)] disabled:cursor-not-allowed"
                           >
                             <XCircle className="w-3 h-3" />
                             Trả lại
@@ -587,14 +613,14 @@ export default function ApprovalLogTable() {
           </div>
 
           {/* Phân trang 20 dòng/trang */}
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B7280] pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--qems-text-muted)] pt-1">
             <span className="tabular-nums">
               Hiển thị{" "}
-              <strong className="text-[#1F2937]">
+              <strong className="text-[var(--qems-text-primary)]">
                 {(safePage - 1) * PAGE_SIZE + 1}–
                 {Math.min(safePage * PAGE_SIZE, filteredAndSorted.length)}
               </strong>{" "}
-              trên tổng <strong className="text-[#1F2937]">{filteredAndSorted.length}</strong>{" "}
+              trên tổng <strong className="text-[var(--qems-text-primary)]">{filteredAndSorted.length}</strong>{" "}
               hồ sơ (20 dòng/trang)
             </span>
 
@@ -603,19 +629,19 @@ export default function ApprovalLogTable() {
                 type="button"
                 disabled={safePage <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#E5E9F0] bg-white text-[#1F2937] hover:bg-[#F5F7FA] disabled:opacity-45"
+                className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[var(--qems-border)] bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)] hover:bg-[var(--qems-bg-hover)] disabled:opacity-45"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
                 Trước
               </button>
-              <span className="px-2.5 font-mono tabular-nums text-[#1F2937] font-semibold">
+              <span className="px-2.5 font-mono tabular-nums text-[var(--qems-text-primary)] font-semibold">
                 {safePage} / {totalPages}
               </span>
               <button
                 type="button"
                 disabled={safePage >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#E5E9F0] bg-white text-[#1F2937] hover:bg-[#F5F7FA] disabled:opacity-45"
+                className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[var(--qems-border)] bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)] hover:bg-[var(--qems-bg-hover)] disabled:opacity-45"
               >
                 Sau
                 <ChevronRight className="w-3.5 h-3.5" />

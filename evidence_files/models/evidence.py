@@ -201,6 +201,8 @@ class EvidenceVersion(models.Model):
         default=EvidenceVersionSource.UPLOAD,
     )
     change_note = models.TextField(null=True, blank=True)
+    format_check_json = models.JSONField(null=True, blank=True)
+    format_score = models.PositiveSmallIntegerField(null=True, blank=True)
     created_by = models.ForeignKey(
         Profile,
         on_delete=models.PROTECT,
@@ -243,6 +245,7 @@ class EvidenceVersion(models.Model):
                         EvidenceVersionSource.EDITOR,
                         EvidenceVersionSource.UPLOAD,
                         EvidenceVersionSource.RESTORE,
+                        EvidenceVersionSource.AUTOFIX,
                     ]
                 ),
                 name="ck_evidence_version_source",

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -7,7 +7,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { fetchAuditLogs } from "../../api/evidenceService";
+import { fetchAuditLogs, isRequestCanceled } from "../../api/evidenceService";
 import { useQemsStore } from "../../store/useQemsStore";
 import { EmptyState, ErrorState, SkeletonRows } from "../common/ListStates";
 
@@ -65,21 +65,40 @@ export default function AuditLogTable() {
   const [page, setPage] = useState(1);
   const [selectedLog, setSelectedLog] = useState(null);
 
-  const loadLogs = useCallback(async () => {
+  const activeControllerRef = useRef(null);
+
+  const loadLogs = useCallback(async (externalSignal) => {
+    let localController = null;
+    if (!externalSignal) {
+      activeControllerRef.current?.abort();
+      localController = new AbortController();
+      activeControllerRef.current = localController;
+    }
+    const signal = externalSignal || localController?.signal;
+
     setLoading(true);
     setError("");
     try {
-      const data = await fetchAuditLogs();
+      const data = await fetchAuditLogs({}, { signal });
+      if (signal?.aborted) return;
       setLogs(data);
     } catch (err) {
+      if (isRequestCanceled(err)) return;
       setError(err?.message || "Không thể tải nhật ký kiểm toán.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadLogs();
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+    loadLogs(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [loadLogs, dataVersion]);
 
   useEffect(() => {
@@ -170,13 +189,13 @@ export default function AuditLogTable() {
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
           <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-[var(--qems-text-faint)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm Mã MC, người thực hiện..."
-              className="w-full h-9 pl-8 pr-3 text-xs bg-[#F5F7FA] border border-[#E5E9F0] rounded-lg focus:outline-none focus:bg-white focus:border-[#2563EB]"
+              className="w-full h-9 pl-8 pr-3 text-xs text-[var(--qems-text-primary)] bg-[var(--qems-bg-subtle)] border border-[var(--qems-border)] rounded-lg focus:outline-none focus:bg-[var(--qems-bg-surface)] focus:border-[var(--qems-accent)]"
             />
           </div>
 
@@ -184,7 +203,7 @@ export default function AuditLogTable() {
             aria-label="Lọc theo mã thao tác"
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
-            className="h-9 px-3 text-xs bg-white border border-[#E5E9F0] rounded-lg focus:outline-none focus:border-[#2563EB]"
+            className="h-9 px-3 text-xs text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg focus:outline-none focus:border-[var(--qems-accent)]"
           >
             {ACTION_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -198,7 +217,7 @@ export default function AuditLogTable() {
           type="button"
           disabled={filtered.length === 0}
           onClick={handleExportCsv}
-          className="h-9 inline-flex items-center gap-1.5 px-3.5 text-xs font-semibold text-[#1F2937] bg-white border border-[#E5E9F0] rounded-lg hover:bg-[#EAF1FF] hover:text-[#2563EB] hover:border-[#BFDBFE] disabled:opacity-45 transition-colors"
+          className="h-9 inline-flex items-center gap-1.5 px-3.5 text-xs font-semibold text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg hover:bg-[var(--qems-accent-soft)] hover:text-[var(--qems-accent)] hover:border-[var(--qems-accent-border)] disabled:opacity-45 transition-colors"
         >
           <Download className="w-3.5 h-3.5" />
           Xuất CSV ({filtered.length})
@@ -209,7 +228,7 @@ export default function AuditLogTable() {
       {loading ? (
         <SkeletonRows rows={6} />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadLogs} />
+        <ErrorState message={error} onRetry={() => loadLogs()} />
       ) : filtered.length === 0 ? (
         <EmptyState
           title="Không có dòng nhật ký phù hợp"
@@ -222,10 +241,10 @@ export default function AuditLogTable() {
         />
       ) : (
         <>
-          <div className="overflow-x-auto border border-[#E5E9F0] rounded-xl">
+          <div className="overflow-x-auto border border-[var(--qems-border)] rounded-xl">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#F5F7FA] border-b border-[#E5E9F0] text-xs font-semibold text-[#6B7280]">
+                <tr className="bg-[var(--qems-bg-subtle)] border-b border-[var(--qems-border)] text-xs font-semibold text-[var(--qems-text-muted)]">
                   <th className="py-2.5 px-3 whitespace-nowrap">Thời điểm</th>
                   <th className="py-2.5 px-3 whitespace-nowrap">Người thực hiện</th>
                   <th className="py-2.5 px-3 whitespace-nowrap">Thao tác</th>
@@ -233,7 +252,7 @@ export default function AuditLogTable() {
                   <th className="py-2.5 px-3 text-right whitespace-nowrap">Thay đổi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E9F0] text-xs">
+              <tbody className="divide-y divide-[var(--qems-border)] text-xs">
                 {pageLogs.map((log) => {
                   const badgeStyle =
                     ACTION_BADGE_CLASS[log.action] ||
@@ -245,11 +264,11 @@ export default function AuditLogTable() {
                     null;
 
                   return (
-                    <tr key={log.id} className="hover:bg-[#F5F7FA]/70 transition-colors">
-                      <td className="py-2.5 px-3 text-[#6B7280] tabular-nums whitespace-nowrap">
+                    <tr key={log.id} className="hover:bg-[var(--qems-bg-hover)]/70 transition-colors">
+                      <td className="py-2.5 px-3 text-[var(--qems-text-muted)] tabular-nums whitespace-nowrap">
                         {formatDateTime(log.createdAt)}
                       </td>
-                      <td className="py-2.5 px-3 font-medium text-[#1F2937] whitespace-nowrap">
+                      <td className="py-2.5 px-3 font-medium text-[var(--qems-text-primary)] whitespace-nowrap">
                         {log.actorName}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
@@ -258,14 +277,14 @@ export default function AuditLogTable() {
                         >
                           {log.action}
                         </span>
-                        <span className="ml-2 text-[#6B7280]">{log.actionLabel}</span>
+                        <span className="ml-2 text-[var(--qems-text-muted)]">{log.actionLabel}</span>
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span className="font-mono font-bold text-[#2563EB]">
+                        <span className="font-mono font-bold text-[var(--qems-accent)]">
                           {log.evidenceCode}
                         </span>
                         {verNo && (
-                          <span className="ml-1.5 font-mono text-[11px] px-1.5 py-0.5 rounded bg-[#F5F7FA] border border-[#E5E9F0] text-[#374151]">
+                          <span className="ml-1.5 font-mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--qems-bg-subtle)] border border-[var(--qems-border)] text-[var(--qems-text-secondary)]">
                             v{verNo}
                           </span>
                         )}
@@ -274,7 +293,7 @@ export default function AuditLogTable() {
                         <button
                           type="button"
                           onClick={() => setSelectedLog(log)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-[#1F2937] bg-white border border-[#E5E9F0] hover:bg-[#EAF1FF] hover:text-[#2563EB]"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] hover:bg-[var(--qems-accent-soft)] hover:text-[var(--qems-accent)]"
                         >
                           <Code2 className="w-3.5 h-3.5" />
                           Xem thay đổi
@@ -288,9 +307,9 @@ export default function AuditLogTable() {
           </div>
 
           {totalPages > 1 && (
-            <div className="flex items-center justify-between text-xs text-[#6B7280]">
+            <div className="flex items-center justify-between text-xs text-[var(--qems-text-muted)]">
               <span className="tabular-nums">
-                Trang <strong className="text-[#1F2937]">{safePage}</strong> / {totalPages} (
+                Trang <strong className="text-[var(--qems-text-primary)]">{safePage}</strong> / {totalPages} (
                 {filtered.length} bản ghi)
               </span>
               <div className="flex items-center gap-1.5">
@@ -298,7 +317,7 @@ export default function AuditLogTable() {
                   type="button"
                   disabled={safePage <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#E5E9F0] bg-white disabled:opacity-45"
+                  className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[var(--qems-border)] bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)] disabled:opacity-45"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   Trước
@@ -307,7 +326,7 @@ export default function AuditLogTable() {
                   type="button"
                   disabled={safePage >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#E5E9F0] bg-white disabled:opacity-45"
+                  className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[var(--qems-border)] bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)] disabled:opacity-45"
                 >
                   Sau
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -321,7 +340,7 @@ export default function AuditLogTable() {
       {/* Modal so sánh JSON old_values / new_values gọn */}
       {selectedLog && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2937]/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
           role="dialog"
           aria-modal="true"
           aria-label="So sánh old_values và new_values"
@@ -329,20 +348,20 @@ export default function AuditLogTable() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl bg-white rounded-[12px] border border-[#E5E9F0] shadow-xl overflow-hidden"
+            className="w-full max-w-2xl bg-[var(--qems-bg-surface)] rounded-[12px] border border-[var(--qems-border)] shadow-xl overflow-hidden"
           >
-            <div className="px-5 py-3.5 border-b border-[#E5E9F0] flex items-center justify-between gap-3">
+            <div className="px-5 py-3.5 border-b border-[var(--qems-border)] flex items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-[#2563EB]">
+                  <span className="font-mono text-xs font-bold text-[var(--qems-accent)]">
                     {selectedLog.action}
                   </span>
-                  <span className="text-xs text-[#6B7280]">·</span>
-                  <span className="font-mono text-xs font-semibold text-[#1F2937]">
+                  <span className="text-xs text-[var(--qems-text-muted)]">·</span>
+                  <span className="font-mono text-xs font-semibold text-[var(--qems-text-primary)]">
                     {selectedLog.evidenceCode}
                   </span>
                 </div>
-                <p className="text-xs text-[#6B7280] mt-0.5">
+                <p className="text-xs text-[var(--qems-text-muted)] mt-0.5">
                   {selectedLog.actorName} · {formatDateTime(selectedLog.createdAt)}
                 </p>
               </div>
@@ -350,27 +369,27 @@ export default function AuditLogTable() {
                 type="button"
                 onClick={() => setSelectedLog(null)}
                 aria-label="Đóng khung JSON"
-                className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#1F2937] hover:bg-[#F5F7FA]"
+                className="p-1.5 rounded-lg text-[var(--qems-text-muted)] hover:text-[var(--qems-text-primary)] hover:bg-[var(--qems-bg-hover)]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-3 bg-[#F5F7FA]">
-              <div className="rounded-xl border border-[#FECACA] bg-white overflow-hidden">
-                <div className="px-3 py-2 bg-[#FEF2F2] border-b border-[#FECACA] text-xs font-mono font-semibold text-[#B91C1C]">
+            <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-3 bg-[var(--qems-bg-subtle)]">
+              <div className="rounded-xl border border-[#FECACA] dark:border-red-900 bg-[var(--qems-bg-surface)] overflow-hidden">
+                <div className="px-3 py-2 bg-[#FEF2F2] dark:bg-red-950/50 border-b border-[#FECACA] dark:border-red-900 text-xs font-mono font-semibold text-[#B91C1C] dark:text-red-300">
                   old_values
                 </div>
-                <pre className="p-3 text-xs font-mono text-[#374151] overflow-x-auto leading-relaxed">
+                <pre className="p-3 text-xs font-mono text-[var(--qems-text-secondary)] overflow-x-auto leading-relaxed">
                   {JSON.stringify(selectedLog.oldValues || {}, null, 2)}
                 </pre>
               </div>
 
-              <div className="rounded-xl border border-[#BBF7D0] bg-white overflow-hidden">
-                <div className="px-3 py-2 bg-[#F0FDF4] border-b border-[#BBF7D0] text-xs font-mono font-semibold text-[#15803D]">
+              <div className="rounded-xl border border-[#BBF7D0] dark:border-emerald-900 bg-[var(--qems-bg-surface)] overflow-hidden">
+                <div className="px-3 py-2 bg-[#F0FDF4] dark:bg-emerald-950/50 border-b border-[#BBF7D0] dark:border-emerald-900 text-xs font-mono font-semibold text-[#15803D] dark:text-emerald-300">
                   new_values
                 </div>
-                <pre className="p-3 text-xs font-mono text-[#374151] overflow-x-auto leading-relaxed">
+                <pre className="p-3 text-xs font-mono text-[var(--qems-text-secondary)] overflow-x-auto leading-relaxed">
                   {JSON.stringify(selectedLog.newValues || {}, null, 2)}
                 </pre>
               </div>

@@ -17,7 +17,7 @@ export default function PheDuyetLogPage() {
   return (
     <div className="space-y-4">
       <div
-        className="border-b border-[#E5E9F0] flex items-center gap-1"
+        className="border-b border-[var(--qems-border)] flex items-center gap-1"
         role="tablist"
         aria-label="Phê duyệt và Nhật ký"
       >
@@ -28,8 +28,8 @@ export default function PheDuyetLogPage() {
           onClick={() => setTab("queue")}
           className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors ${
             activeTab === "queue"
-              ? "border-[#2563EB] text-[#2563EB]"
-              : "border-transparent text-[#6B7280] hover:text-[#1F2937]"
+              ? "border-[var(--qems-accent)] text-[var(--qems-accent)]"
+              : "border-transparent text-[var(--qems-text-muted)] hover:text-[var(--qems-text-primary)]"
           }`}
         >
           <ClipboardCheck className="w-3.5 h-3.5" />
@@ -43,8 +43,8 @@ export default function PheDuyetLogPage() {
           onClick={() => setTab("logs")}
           className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors ${
             activeTab === "logs"
-              ? "border-[#2563EB] text-[#2563EB]"
-              : "border-transparent text-[#6B7280] hover:text-[#1F2937]"
+              ? "border-[var(--qems-accent)] text-[var(--qems-accent)]"
+              : "border-transparent text-[var(--qems-text-muted)] hover:text-[var(--qems-text-primary)]"
           }`}
         >
           <History className="w-3.5 h-3.5" />

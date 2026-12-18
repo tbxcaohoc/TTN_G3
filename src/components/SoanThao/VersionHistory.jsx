@@ -1,5 +1,7 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   Download,
   Eye,
   GitCompare,
@@ -55,11 +57,23 @@ export default function VersionHistory({
   const canRestore = can("restore");
 
   const [viewMode, setViewMode] = useState("table"); // "table" | "timeline"
+  const [sortOrder, setSortOrder] = useState("desc"); // "desc" | "asc"
   const [selectedIds, setSelectedIds] = useState([]);
   const [comparing, setComparing] = useState(false);
   const [comparisonResult, setComparisonResult] = useState(null);
 
-  const versions = evidence.versions || [];
+  const rawVersions = evidence.versions || [];
+  const versions = useMemo(() => {
+    return [...rawVersions].sort((a, b) => {
+      const diff = (Number(a.versionNo) || 0) - (Number(b.versionNo) || 0);
+      if (diff !== 0) {
+        return sortOrder === "asc" ? diff : -diff;
+      }
+      const timeA = new Date(a.createdAt || 0).getTime();
+      const timeB = new Date(b.createdAt || 0).getTime();
+      return sortOrder === "asc" ? timeA - timeB : timeB - timeA;
+    });
+  }, [rawVersions, sortOrder]);
 
   const toggleSelectForCompare = (verId) => {
     setSelectedIds((prev) => {
@@ -127,14 +141,14 @@ export default function VersionHistory({
     <div className="space-y-3">
       {/* Thanh điều khiển: Chuyển Bảng / Timeline + Nút So sánh */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-lg border border-[#E5E9F0] bg-[#F5F7FA] p-0.5 text-xs">
+        <div className="inline-flex rounded-lg border border-[var(--qems-border)] bg-[var(--qems-bg-subtle)] p-0.5 text-xs">
           <button
             type="button"
             onClick={() => setViewMode("table")}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
               viewMode === "table"
-                ? "bg-white text-[#2563EB] shadow-xs"
-                : "text-[#6B7280] hover:text-[#1F2937]"
+                ? "bg-[var(--qems-bg-surface)] text-[var(--qems-accent)] shadow-xs"
+                : "text-[var(--qems-text-muted)] hover:text-[var(--qems-text-primary)]"
             }`}
           >
             <Table2 className="w-3.5 h-3.5" />
@@ -145,8 +159,8 @@ export default function VersionHistory({
             onClick={() => setViewMode("timeline")}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
               viewMode === "timeline"
-                ? "bg-white text-[#2563EB] shadow-xs"
-                : "text-[#6B7280] hover:text-[#1F2937]"
+                ? "bg-[var(--qems-bg-surface)] text-[var(--qems-accent)] shadow-xs"
+                : "text-[var(--qems-text-muted)] hover:text-[var(--qems-text-primary)]"
             }`}
           >
             <GitCommitHorizontal className="w-3.5 h-3.5" />
@@ -155,9 +169,9 @@ export default function VersionHistory({
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-xs text-[#6B7280]">
+          <span className="text-xs text-[var(--qems-text-muted)]">
             Đã chọn so sánh:{" "}
-            <strong className="font-mono text-[#1F2937]">{selectedIds.length}/2</strong>
+            <strong className="font-mono text-[var(--qems-text-primary)]">{selectedIds.length}/2</strong>
           </span>
           <button
             type="button"
@@ -168,7 +182,7 @@ export default function VersionHistory({
                 : "Mở so sánh 2 phiên bản"
             }
             onClick={handleOpenCompare}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#2563EB] rounded-lg hover:bg-[#1D4ED8] disabled:bg-[#CBD5E1] disabled:text-[#64748B] disabled:cursor-not-allowed transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[var(--qems-accent)] rounded-lg hover:bg-[var(--qems-accent-hover)] disabled:bg-[var(--qems-border-strong)] disabled:text-[var(--qems-text-muted)] disabled:cursor-not-allowed transition-colors"
           >
             <GitCompare className="w-3.5 h-3.5" />
             {comparing ? "Đang đối chiếu..." : "So sánh"}
@@ -178,12 +192,26 @@ export default function VersionHistory({
 
       {/* Dạng bảng */}
       {viewMode === "table" ? (
-        <div className="overflow-x-auto border border-[#E5E9F0] rounded-xl">
+        <div className="overflow-x-auto border border-[var(--qems-border)] rounded-xl">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-[#F5F7FA] border-b border-[#E5E9F0] text-xs font-semibold text-[#6B7280]">
+              <tr className="bg-[var(--qems-bg-subtle)] border-b border-[var(--qems-border)] text-xs font-semibold text-[var(--qems-text-muted)]">
                 <th className="py-2.5 px-3 w-9 text-center">So sánh</th>
-                <th className="py-2.5 px-3">Phiên bản</th>
+                <th className="py-2.5 px-3">
+                  <button
+                    type="button"
+                    onClick={() => setSortOrder((prev) => (prev === "desc" ? "asc" : "desc"))}
+                    className="inline-flex items-center gap-1 hover:text-[var(--qems-text-primary)]"
+                    aria-label="Sắp xếp theo số phiên bản"
+                  >
+                    Phiên bản
+                    {sortOrder === "desc" ? (
+                      <ArrowDown className="w-3 h-3 text-[var(--qems-accent)]" />
+                    ) : (
+                      <ArrowUp className="w-3 h-3 text-[var(--qems-accent)]" />
+                    )}
+                  </button>
+                </th>
                 <th className="py-2.5 px-3">Ngôn ngữ</th>
                 <th className="py-2.5 px-3">Nguồn</th>
                 <th className="py-2.5 px-3">Người tạo</th>
@@ -194,7 +222,7 @@ export default function VersionHistory({
                 <th className="py-2.5 px-3 text-right">Hành động</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5E9F0] text-xs">
+            <tbody className="divide-y divide-[var(--qems-border)] text-xs">
               {versions.map((ver) => {
                 const isCurrent = evidence.currentVersionId === ver.id;
                 const isChecked = selectedIds.includes(ver.id);
@@ -202,7 +230,7 @@ export default function VersionHistory({
                   <tr
                     key={ver.id}
                     className={`transition-colors ${
-                      isChecked ? "bg-[#EAF1FF]/40" : "hover:bg-[#F5F7FA]/60"
+                      isChecked ? "bg-[var(--qems-accent-soft)]/50" : "hover:bg-[var(--qems-bg-hover)]/60"
                     }`}
                   >
                     <td className="py-3 px-3 text-center">
@@ -211,30 +239,30 @@ export default function VersionHistory({
                         checked={isChecked}
                         onChange={() => toggleSelectForCompare(ver.id)}
                         aria-label={`Chọn phiên bản v${ver.versionNo} để so sánh`}
-                        className="rounded border-[#CBD5E1] text-[#2563EB] cursor-pointer"
+                        className="rounded border-[var(--qems-border-strong)] text-[var(--qems-accent)] cursor-pointer"
                       />
                     </td>
                     <td className="py-3 px-3">
-                      <span className="font-mono font-bold text-[#1F2937]">
+                      <span className="font-mono font-bold text-[var(--qems-text-primary)]">
                         v{ver.versionNo}
                       </span>
-                      <p className="text-[11px] text-[#6B7280] truncate max-w-[160px]">
+                      <p className="text-[11px] text-[var(--qems-text-muted)] truncate max-w-[160px]">
                         {ver.fileName}
                       </p>
                     </td>
-                    <td className="py-3 px-3 font-mono uppercase text-[#374151]">
+                    <td className="py-3 px-3 font-mono uppercase text-[var(--qems-text-secondary)]">
                       {ver.languageCode}
                     </td>
-                    <td className="py-3 px-3 text-[#374151]">
+                    <td className="py-3 px-3 text-[var(--qems-text-secondary)]">
                       {SOURCE_LABELS[ver.source] || ver.source}
                     </td>
-                    <td className="py-3 px-3 font-medium text-[#1F2937] whitespace-nowrap">
+                    <td className="py-3 px-3 font-medium text-[var(--qems-text-primary)] whitespace-nowrap">
                       {ver.createdBy}
                     </td>
-                    <td className="py-3 px-3 text-[#6B7280] tabular-nums whitespace-nowrap">
+                    <td className="py-3 px-3 text-[var(--qems-text-muted)] tabular-nums whitespace-nowrap">
                       {formatDateTime(ver.createdAt)}
                     </td>
-                    <td className="py-3 px-3 font-mono text-[#4B5563] whitespace-nowrap">
+                    <td className="py-3 px-3 font-mono text-[var(--qems-text-secondary)] whitespace-nowrap">
                       {formatSize(ver.sizeBytes)}
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
@@ -249,7 +277,7 @@ export default function VersionHistory({
                           <Star className="w-4 h-4 fill-[#D97706] text-[#D97706]" />
                         </span>
                       ) : (
-                        <span className="text-[#CBD5E1]">—</span>
+                        <span className="text-[var(--qems-text-faint)]">—</span>
                       )}
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
@@ -257,7 +285,7 @@ export default function VersionHistory({
                         <button
                           type="button"
                           onClick={() => onPreview?.(ver)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[#1F2937] bg-white border border-[#E5E9F0] hover:bg-[#EAF1FF] hover:text-[#2563EB]"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] hover:bg-[var(--qems-accent-soft)] hover:text-[var(--qems-accent)]"
                         >
                           <Eye className="w-3 h-3" />
                           Xem
@@ -266,7 +294,7 @@ export default function VersionHistory({
                           type="button"
                           onClick={() => onDownload?.(ver, "docx")}
                           title="Tải bản Word"
-                          className="px-2 py-1 rounded-md text-[#1F2937] bg-white border border-[#E5E9F0] hover:bg-[#F5F7FA]"
+                          className="px-2 py-1 rounded-md text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] hover:bg-[var(--qems-bg-hover)]"
                         >
                           DOCX
                         </button>
@@ -274,7 +302,7 @@ export default function VersionHistory({
                           type="button"
                           onClick={() => onDownload?.(ver, "pdf")}
                           title="Tải bản PDF"
-                          className="px-2 py-1 rounded-md text-[#1F2937] bg-white border border-[#E5E9F0] hover:bg-[#F5F7FA]"
+                          className="px-2 py-1 rounded-md text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] hover:bg-[var(--qems-bg-hover)]"
                         >
                           PDF
                         </button>
@@ -287,7 +315,7 @@ export default function VersionHistory({
                               : `Khôi phục từ v${ver.versionNo} thành bản nháp mới`
                           }
                           onClick={() => handleRestoreClick(ver)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[#1F2937] bg-white border border-[#E5E9F0] hover:bg-[#F5F7FA] disabled:opacity-45 disabled:cursor-not-allowed"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] hover:bg-[var(--qems-bg-hover)] disabled:opacity-45 disabled:cursor-not-allowed"
                         >
                           <RotateCcw className="w-3 h-3" />
                           Khôi phục
@@ -302,22 +330,22 @@ export default function VersionHistory({
         </div>
       ) : (
         /* Dạng dòng thời gian dọc */
-        <ol className="relative border-l-2 border-[#E5E9F0] ml-3 pl-5 space-y-4 py-1">
+        <ol className="relative border-l-2 border-[var(--qems-border)] ml-3 pl-5 space-y-4 py-1">
           {versions.map((ver) => {
             const isCurrent = evidence.currentVersionId === ver.id;
             const isChecked = selectedIds.includes(ver.id);
             return (
               <li key={ver.id} className="relative">
                 <span
-                  className={`absolute -left-[27px] top-3 w-3 h-3 rounded-full border-2 border-white ${
-                    isCurrent ? "bg-[#D97706]" : "bg-[#2563EB]"
+                  className={`absolute -left-[27px] top-3 w-3 h-3 rounded-full border-2 border-[var(--qems-bg-surface)] ${
+                    isCurrent ? "bg-[#D97706]" : "bg-[var(--qems-accent)]"
                   }`}
                 />
                 <div
                   className={`rounded-xl border p-3.5 transition-colors ${
                     isChecked
-                      ? "border-[#2563EB] bg-[#EAF1FF]/35"
-                      : "border-[#E5E9F0] bg-white"
+                      ? "border-[var(--qems-accent)] bg-[var(--qems-accent-soft)]/50"
+                      : "border-[var(--qems-border)] bg-[var(--qems-bg-surface)]"
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -327,30 +355,30 @@ export default function VersionHistory({
                         checked={isChecked}
                         onChange={() => toggleSelectForCompare(ver.id)}
                         aria-label={`Chọn v${ver.versionNo} để so sánh`}
-                        className="rounded border-[#CBD5E1]"
+                        className="rounded border-[var(--qems-border-strong)]"
                       />
-                      <span className="font-mono text-xs font-bold text-[#1F2937]">
+                      <span className="font-mono text-xs font-bold text-[var(--qems-text-primary)]">
                         v{ver.versionNo}
                       </span>
                       <StatusBadge status={ver.status} />
-                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-[#F5F7FA] border border-[#E5E9F0] text-[#4B5563]">
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--qems-bg-subtle)] border border-[var(--qems-border)] text-[var(--qems-text-secondary)]">
                         {SOURCE_LABELS[ver.source] || ver.source} ·{" "}
                         {ver.languageCode.toUpperCase()}
                       </span>
                       {isCurrent && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B45309]">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B45309] dark:text-amber-400">
                           <Star className="w-3.5 h-3.5 fill-[#D97706] text-[#D97706]" />
                           Bản hiện hành
                         </span>
                       )}
                     </div>
-                    <span className="text-[11px] text-[#6B7280] tabular-nums">
+                    <span className="text-[11px] text-[var(--qems-text-muted)] tabular-nums">
                       {formatDateTime(ver.createdAt)} · {formatSize(ver.sizeBytes)}
                     </span>
                   </div>
 
-                  <p className="text-xs text-[#374151] mt-2">
-                    <strong className="font-medium">{ver.createdBy}</strong> —{" "}
+                  <p className="text-xs text-[var(--qems-text-secondary)] mt-2">
+                    <strong className="font-medium text-[var(--qems-text-primary)]">{ver.createdBy}</strong> —{" "}
                     {ver.changeNote || ver.fileName}
                   </p>
 
@@ -358,7 +386,7 @@ export default function VersionHistory({
                     <button
                       type="button"
                       onClick={() => onPreview?.(ver)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md bg-white border border-[#E5E9F0] hover:bg-[#EAF1FF] hover:text-[#2563EB]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] hover:bg-[var(--qems-accent-soft)] hover:text-[var(--qems-accent)]"
                     >
                       <Eye className="w-3 h-3" />
                       Xem PDF
@@ -366,7 +394,7 @@ export default function VersionHistory({
                     <button
                       type="button"
                       onClick={() => onDownload?.(ver, "docx")}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md bg-white border border-[#E5E9F0] hover:bg-[#F5F7FA]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] hover:bg-[var(--qems-bg-hover)]"
                     >
                       <Download className="w-3 h-3" />
                       Word
@@ -380,7 +408,7 @@ export default function VersionHistory({
                           : "Khôi phục phiên bản này"
                       }
                       onClick={() => handleRestoreClick(ver)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md bg-white border border-[#E5E9F0] hover:bg-[#F5F7FA] disabled:opacity-45"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] hover:bg-[var(--qems-bg-hover)] disabled:opacity-45"
                     >
                       <RotateCcw className="w-3 h-3" />
                       Khôi phục

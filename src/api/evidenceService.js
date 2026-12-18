@@ -1,14 +1,174 @@
-import { apiClient, USE_MOCK_API } from "./client";
+import { apiClient, isMockApiEnabled, isRequestCanceled } from "./client";
 import { CONTEXT_DATA } from "../mock/context";
-import {
-  INITIAL_AUDIT_LOGS,
-  INITIAL_EVIDENCES,
-  MOCK_TEMPLATES,
-} from "../mock/evidenceData";
-import {
-  findTreeEvidenceById,
-  getEvidenceTreeForSet,
-} from "../mock/evidenceTree";
+import { INITIAL_EVIDENCES, MOCK_TEMPLATES } from "../mock/evidenceData";
+import { findTreeEvidenceById, getEvidenceTreeForSet } from "../mock/evidenceTree";
+
+/**
+ * @typedef {"EMPTY" | "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "SUPERSEDED"} EvidenceStatus
+ */
+
+/**
+ * @typedef {Object} EvidenceTreeNode
+ * @property {string} id
+ * @property {string} code
+ * @property {string} title
+ * @property {EvidenceStatus} status
+ * @property {string} [criterion_code]
+ * @property {string} [assignee_name]
+ * @property {string} [assigneeName]
+ */
+
+/**
+ * @typedef {Object} CriterionTreeNode
+ * @property {string} id
+ * @property {string} code
+ * @property {string} name
+ * @property {EvidenceTreeNode[]} evidences
+ */
+
+/**
+ * @typedef {Object} StandardTreeNode
+ * @property {string} id
+ * @property {string} code
+ * @property {string} name
+ * @property {CriterionTreeNode[]} criteria
+ */
+
+/**
+ * @typedef {Object} EvidenceVersionItem
+ * @property {string} id
+ * @property {number} versionNo
+ * @property {string} languageCode
+ * @property {EvidenceStatus} status
+ * @property {string} [statusLabel]
+ * @property {"TEMPLATE" | "UPLOAD" | "EDITOR" | "RESTORE" | string} source
+ * @property {boolean} [isCurrent]
+ * @property {string} fileName
+ * @property {string} [mimeType]
+ * @property {number} sizeBytes
+ * @property {string} sha256
+ * @property {string} createdBy
+ * @property {string} createdAt
+ * @property {string} [changeNote]
+ * @property {string} [contentPreview]
+ * @property {string | null} [docxDownloadUrl]
+ * @property {string | null} [pdfDownloadUrl]
+ * @property {string | null} [previewUrl]
+ * @property {Array<Record<string, any>>} [duplicates]
+ */
+
+/**
+ * @typedef {Object} EvidenceItem
+ * @property {string} id
+ * @property {string} code
+ * @property {string} title
+ * @property {string} [programId]
+ * @property {string} [standardSetId]
+ * @property {string} [standardId]
+ * @property {string} [standardCode]
+ * @property {string} [criterionId]
+ * @property {string} criterionCode
+ * @property {string} [requirementCode]
+ * @property {string} [requirementId]
+ * @property {boolean} [isMandatory]
+ * @property {boolean} [hasPrimaryLink]
+ * @property {string} assigneeName
+ * @property {string} [orgUnitName]
+ * @property {EvidenceStatus} status
+ * @property {string} [updatedAt]
+ * @property {string | null} [submittedAt]
+ * @property {string | null} [currentVersionId]
+ * @property {string | null} [approvalEventId]
+ * @property {string | null} [rejectReason]
+ * @property {string | null} [dueDate]
+ * @property {{ code: string, description: string, isMandatory: boolean }} [requirement]
+ * @property {Array<{ id: string, requirementCode: string, targetLabel: string, isPrimary: boolean }>} [links]
+ * @property {{ code: string, title: string, level: string }} [aunMapping]
+ * @property {{ editorName: string, startedAt: string } | null} [remoteLock]
+ * @property {EvidenceVersionItem[]} versions
+ * @property {Array<Record<string, any>>} [approvalHistory]
+ */
+
+/**
+ * @typedef {Object} TemplateItem
+ * @property {string} id
+ * @property {string} code
+ * @property {string} name
+ * @property {string} status
+ * @property {string} requirementCode
+ * @property {string} [updatedAt]
+ * @property {string} [templateBody]
+ */
+
+/**
+ * @typedef {Object} EditorConfigResponse
+ * @property {Record<string, any>} document
+ * @property {Record<string, any>} editorConfig
+ * @property {string} [documentServerUrl]
+ * @property {string} [token]
+ * @property {string} [session_id]
+ */
+
+/**
+ * @typedef {Object} AuditLogItem
+ * @property {string} id
+ * @property {string} action
+ * @property {string} actionLabel
+ * @property {string} evidenceCode
+ * @property {number} [versionNo]
+ * @property {string} actorName
+ * @property {string} createdAt
+ * @property {Record<string, any>} oldValues
+ * @property {Record<string, any>} newValues
+ */
+
+/**
+ * @typedef {Object} SignerProfileItem
+ * @property {string} ho_ten
+ * @property {string} chuc_vu
+ * @property {string | null} [quyen_han_mac_dinh]
+ */
+
+/**
+ * @typedef {Object} DraftingUnitItem
+ * @property {string} ma_vt
+ * @property {string} ten
+ */
+
+/**
+ * @typedef {Object} InstitutionProfileData
+ * @property {string} ten_co_quan_chu_quan
+ * @property {string} ten_co_quan
+ * @property {string} ky_hieu_co_quan
+ * @property {string} dia_danh
+ * @property {string} dia_chi
+ * @property {string} email
+ * @property {string} website
+ * @property {string} dien_thoai
+ * @property {string} fax
+ * @property {SignerProfileItem[]} danh_sach_nguoi_ky
+ * @property {DraftingUnitItem[]} danh_sach_don_vi_soan
+ * @property {Record<string, string[]>} noi_nhan_mac_dinh
+ * @property {string} [source]
+ * @property {string | null} [program_id]
+ */
+
+/**
+ * @typedef {Object} NextNumberSuggestion
+ * @property {string} doc_type
+ * @property {number} year
+ * @property {number} suggested_number
+ * @property {string} so
+ * @property {string} ky_hieu
+ * @property {string} so_ky_hieu
+ * @property {string} ky_hieu_co_quan
+ * @property {string} rule_set_version
+ */
+
+/**
+ * @typedef {Object} ApiCallOptions
+ * @property {AbortSignal} [signal]
+ */
 
 const ENRICHED_TEMPLATES = MOCK_TEMPLATES.map((tpl, idx) => ({
   ...tpl,
@@ -204,14 +364,43 @@ const EXTRA_INITIAL_LOGS = [
     actorName: "Quản trị hệ thống",
     createdAt: "2026-12-12T10:35:00+07:00",
     oldValues: { old_version_no: 0, status: "SUPERSEDED" },
-    newValues: { new_version_no: 1, status: "APPROVED", reason: "Cập nhật danh sách giảng viên HK1 2026-2027" },
+    newValues: {
+      new_version_no: 1,
+      status: "APPROVED",
+      reason: "Cập nhật danh sách giảng viên HK1 2026-2027",
+    },
   },
 ];
 
 let mockAuditLogs = structuredClone(EXTRA_INITIAL_LOGS);
 let mockActiveSessions = {};
 
-const delay = (ms = 160) => new Promise((resolve) => setTimeout(resolve, ms));
+function createAbortError() {
+  const err = new Error("Request aborted");
+  err.name = "AbortError";
+  return err;
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+}
+
+function delay(ms = 160, signal) {
+  if (signal?.aborted) return Promise.reject(createAbortError());
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      window.clearTimeout(timer);
+      reject(createAbortError());
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 export function computePseudoSha256(seed) {
   let hash = 0;
@@ -232,17 +421,119 @@ function appendAudit(entry) {
   ];
 }
 
-export async function fetchContextHierarchy() {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.get("/context/hierarchy/");
+/**
+ * Chuẩn hóa 1 dòng phiên bản từ API Django REST sang cấu trúc UI.
+ * @param {Record<string, any>} row
+ * @returns {EvidenceVersionItem}
+ */
+export function normalizeVersionRow(row) {
+  return {
+    id: row.id || row.version_id,
+    versionNo: row.versionNo ?? row.version_no ?? 1,
+    languageCode: row.languageCode ?? row.language_code ?? "vi",
+    status: row.status || "DRAFT",
+    statusLabel: row.statusLabel ?? row.status_label,
+    source: row.source || "UPLOAD",
+    isCurrent: Boolean(row.isCurrent ?? row.is_current),
+    fileName: row.fileName ?? row.original_name ?? `version_v${row.version_no ?? 1}.docx`,
+    mimeType: row.mimeType ?? row.mime_type,
+    sizeBytes: row.sizeBytes ?? row.size_bytes ?? 0,
+    sha256: row.sha256 ?? row.file_sha256 ?? "",
+    createdBy: row.createdBy ?? row.created_by_name ?? "Hệ thống",
+    createdAt: row.createdAt ?? row.created_at ?? new Date().toISOString(),
+    changeNote: row.changeNote ?? row.change_note ?? "",
+    contentPreview: row.contentPreview ?? row.content_preview ?? "",
+    docxDownloadUrl: row.docxDownloadUrl ?? row.docx_download_url ?? null,
+    pdfDownloadUrl: row.pdfDownloadUrl ?? row.pdf_download_url ?? null,
+    previewUrl: row.previewUrl ?? row.preview_url ?? null,
+    duplicates: row.duplicates || [],
+  };
+}
+
+/**
+ * Chuẩn hóa 1 đối tượng minh chứng từ API Django REST sang cấu trúc UI.
+ * @param {Record<string, any>} row
+ * @returns {EvidenceItem}
+ */
+export function normalizeEvidenceItem(row) {
+  const versions = Array.isArray(row.versions) ? row.versions.map(normalizeVersionRow) : [];
+  const currentVersion = versions.find((v) => v.isCurrent);
+  const base = {
+    id: row.id,
+    code: row.code,
+    title: row.title,
+    programId: row.programId ?? row.program_id,
+    standardSetId: row.standardSetId ?? row.standard_set_version_id,
+    standardId: row.standardId ?? row.standard_id,
+    standardCode: row.standardCode ?? row.standard_code,
+    criterionId: row.criterionId ?? row.criterion_id,
+    criterionCode: row.criterionCode ?? row.criterion_code ?? "1.1",
+    requirementCode: row.requirementCode ?? row.requirement_code,
+    requirementId: row.requirementId ?? row.requirement_id,
+    isMandatory: row.isMandatory ?? row.is_mandatory ?? true,
+    hasPrimaryLink: row.hasPrimaryLink ?? row.has_primary_link ?? true,
+    assigneeName: row.assigneeName ?? row.assignee_name ?? "Chưa phân công",
+    orgUnitName: row.orgUnitName ?? row.org_unit_name ?? "",
+    status: row.status || versions[0]?.status || "EMPTY",
+    updatedAt: row.updatedAt ?? row.updated_at ?? versions[0]?.createdAt ?? null,
+    submittedAt: row.submittedAt ?? row.submitted_at ?? row.updatedAt ?? row.updated_at ?? null,
+    currentVersionId: row.currentVersionId ?? row.current_version_id ?? currentVersion?.id ?? null,
+    approvalEventId: row.approvalEventId ?? row.approval_event_id ?? null,
+    rejectReason: row.rejectReason ?? row.reject_reason ?? null,
+    dueDate: row.dueDate ?? row.due_date ?? null,
+    requirement: row.requirement,
+    links: row.links,
+    aunMapping: row.aunMapping ?? row.aun_mapping,
+    remoteLock: row.remoteLock ?? row.remote_lock ?? null,
+    versions,
+    approvalHistory: row.approvalHistory ?? row.approval_history ?? [],
+  };
+  return {
+    ...buildDefaultMetadata(base),
+    ...base,
+    versions,
+  };
+}
+
+function triggerFileBlobDownload(filename, blobOrText) {
+  const blob =
+    blobOrText instanceof Blob
+      ? blobOrText
+      : new Blob([blobOrText], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export { isRequestCanceled };
+
+/**
+ * Lấy cây phân cấp ngữ cảnh (Cấp → Ngành → Chương trình → Bộ tiêu chuẩn).
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<typeof CONTEXT_DATA>}
+ */
+export async function fetchContextHierarchy(options = {}) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get("/api/context/hierarchy/", {
+      signal: options.signal,
+    });
     return data;
   }
-  await delay(60);
+  await delay(60, options.signal);
   return CONTEXT_DATA;
 }
 
-function ensureMockEvidence(treeNode, standardSetId = "ssv-moet-2025", programId = "prg-cntt-ud") {
-  let existing = mockEvidences.find((ev) => ev.id === treeNode.id);
+function ensureMockEvidence(
+  treeNode,
+  standardSetId = "ssv-moet-2025",
+  programId = "prg-cntt-ud"
+) {
+  const existing = mockEvidences.find((ev) => ev.id === treeNode.id);
   if (existing) return existing;
 
   const hasInitialFile = treeNode.status !== "EMPTY";
@@ -296,14 +587,37 @@ function ensureMockEvidence(treeNode, standardSetId = "ssv-moet-2025", programId
   return created;
 }
 
-export async function fetchEvidenceTree({ standardSetId, programId, simulateError = false }) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.get("/evidences/tree/", {
-      params: { standard_set_version_id: standardSetId, program_id: programId },
+/**
+ * GET /api/evidences/tree/?standard_set_version_id=&program_id=
+ * Lấy cây minh chứng theo Tiêu chuẩn -> Tiêu chí -> Minh chứng.
+ * @param {Object} params
+ * @param {string} [params.standardSetId]
+ * @param {string} [params.programId]
+ * @param {string} [params.status]
+ * @param {string} [params.q]
+ * @param {boolean} [params.simulateError]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<StandardTreeNode[]>}
+ */
+export async function fetchEvidenceTree(
+  { standardSetId, programId, status, q, simulateError = false } = {},
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get("/api/evidences/tree/", {
+      params: {
+        standard_set_version_id: standardSetId || undefined,
+        program_id: programId || undefined,
+        status: status && status !== "ALL" ? status : undefined,
+        q: q || undefined,
+      },
+      signal: options.signal,
     });
-    return data;
+    return Array.isArray(data) ? data : data?.standards || [];
   }
-  await delay(120);
+
+  await delay(120, options.signal);
+  throwIfAborted(options.signal);
   if (simulateError) {
     throw new Error("Không thể kết nối máy chủ QEMS để tải cây minh chứng.");
   }
@@ -327,19 +641,40 @@ export async function fetchEvidenceTree({ standardSetId, programId, simulateErro
   }));
 }
 
-export async function fetchEvidences({ standardSetId, programId, status, q, simulateError = false }) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.get("/evidences/", {
+/**
+ * GET /api/evidences/?program_id=&major_id=&standard_set_version_id=&q=
+ * Lấy danh sách minh chứng phẳng cho bảng Phê duyệt & Log và tìm kiếm nhanh.
+ * @param {Object} [params]
+ * @param {string} [params.programId]
+ * @param {string} [params.majorId]
+ * @param {string} [params.standardSetId]
+ * @param {string} [params.q]
+ * @param {string} [params.status]
+ * @param {boolean} [params.simulateError]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<EvidenceItem[]>}
+ */
+export async function fetchEvidences(
+  { programId, majorId, standardSetId, status, q, simulateError = false } = {},
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get("/api/evidences/", {
       params: {
-        standard_set_version_id: standardSetId,
-        program_id: programId,
-        status: status || undefined,
+        program_id: programId || undefined,
+        major_id: majorId || undefined,
+        standard_set_version_id: standardSetId || undefined,
+        status: status && status !== "ALL" ? status : undefined,
         q: q || undefined,
       },
+      signal: options.signal,
     });
-    return data.results || data;
+    const list = Array.isArray(data) ? data : data?.results || [];
+    return list.map(normalizeEvidenceItem);
   }
-  await delay(140);
+
+  await delay(140, options.signal);
+  throwIfAborted(options.signal);
   if (simulateError) {
     throw new Error("Không thể tải danh sách minh chứng. Vui lòng thử lại.");
   }
@@ -362,12 +697,78 @@ export async function fetchEvidences({ standardSetId, programId, status, q, simu
   return structuredClone(rows);
 }
 
-export async function fetchEvidenceById(evidenceId) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.get(`/evidences/${evidenceId}/versions/`);
-    return data;
+/**
+ * GET /api/evidences/<id>/versions/
+ * Lấy danh sách phiên bản của một minh chứng.
+ * @param {string} evidenceId
+ * @param {Object} [params]
+ * @param {string} [params.languageCode]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<EvidenceVersionItem[]>}
+ */
+export async function fetchEvidenceVersions(evidenceId, params = {}, options = {}) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get(`/api/evidences/${evidenceId}/versions/`, {
+      params: {
+        language_code: params.languageCode || undefined,
+      },
+      signal: options.signal,
+    });
+    const list = Array.isArray(data) ? data : data?.versions || [];
+    return list.map(normalizeVersionRow);
   }
-  await delay(90);
+
+  await delay(90, options.signal);
+  throwIfAborted(options.signal);
+  const found =
+    mockEvidences.find((ev) => ev.id === evidenceId) ||
+    (() => {
+      const node = findTreeEvidenceById(evidenceId);
+      return node ? ensureMockEvidence(node) : null;
+    })();
+  if (!found) return [];
+  const versions = found.versions || [];
+  return structuredClone(
+    params.languageCode
+      ? versions.filter((v) => v.languageCode === params.languageCode)
+      : versions
+  );
+}
+
+/**
+ * Lấy chi tiết minh chứng kèm danh sách phiên bản từ `GET /api/evidences/<id>/versions/`.
+ * @param {string} evidenceId
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<EvidenceItem | null>}
+ */
+export async function fetchEvidenceById(evidenceId, options = {}) {
+  if (!isMockApiEnabled()) {
+    const versions = await fetchEvidenceVersions(evidenceId, {}, options);
+    const { data } = await apiClient.get("/api/evidences/", {
+      params: { q: undefined },
+      signal: options.signal,
+    });
+    const list = Array.isArray(data) ? data : data?.results || [];
+    const matched = list.find((item) => String(item.id) === String(evidenceId));
+    const currentVer = versions.find((v) => v.isCurrent);
+    if (matched) {
+      return normalizeEvidenceItem({
+        ...matched,
+        versions,
+        current_version_id: matched.current_version_id ?? currentVer?.id ?? null,
+      });
+    }
+    return normalizeEvidenceItem({
+      id: evidenceId,
+      code: evidenceId,
+      title: "Hồ sơ minh chứng",
+      versions,
+      current_version_id: currentVer?.id ?? null,
+    });
+  }
+
+  await delay(90, options.signal);
+  throwIfAborted(options.signal);
   let found = mockEvidences.find((ev) => ev.id === evidenceId);
   if (!found) {
     const node = findTreeEvidenceById(evidenceId);
@@ -378,23 +779,41 @@ export async function fetchEvidenceById(evidenceId) {
   return found ? structuredClone(found) : null;
 }
 
-export async function fetchTemplates() {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.get("/templates/");
-    return data;
-  }
-  await delay(80);
-  return structuredClone(ENRICHED_TEMPLATES);
-}
-
-export async function setPrimaryLink({ evidenceId, linkId, actorName }) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.post(`/evidences/${evidenceId}/primary-link/`, {
-      link_id: linkId,
+/**
+ * Lấy danh sách biểu mẫu Word (APPROVED).
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<TemplateItem[]>}
+ */
+export async function fetchTemplates(options = {}) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get("/templates/", {
+      signal: options.signal,
     });
     return data;
   }
-  await delay(180);
+  await delay(80, options.signal);
+  return structuredClone(ENRICHED_TEMPLATES);
+}
+
+/**
+ * Gắn liên kết chính (`is_primary`) cho yêu cầu minh chứng bắt buộc.
+ * @param {Object} params
+ * @param {string} params.evidenceId
+ * @param {string} [params.linkId]
+ * @param {string} [params.actorName]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<EvidenceItem>}
+ */
+export async function setPrimaryLink({ evidenceId, linkId, actorName }, options = {}) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.post(
+      `/api/evidences/${evidenceId}/primary-link/`,
+      { link_id: linkId },
+      { signal: options.signal }
+    );
+    return normalizeEvidenceItem(data);
+  }
+  await delay(180, options.signal);
   const ev = mockEvidences.find((item) => item.id === evidenceId);
   if (!ev) throw new Error("Không tìm thấy minh chứng.");
   ev.hasPrimaryLink = true;
@@ -413,30 +832,68 @@ export async function setPrimaryLink({ evidenceId, linkId, actorName }) {
   return structuredClone(ev);
 }
 
-export async function generateFromTemplate({
-  evidenceId,
-  templateId,
-  context,
-  actorName,
-  simulatePdfError = false,
-  onStage,
-}) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.post("/generate/", {
-      requirement_id: context.requirementId,
-      context,
-    });
-    return data;
+/**
+ * POST /api/evidences/generate/
+ * Tạo cặp tệp Word + PDF từ biểu mẫu đã duyệt và ngữ cảnh nhập liệu.
+ * @param {Object} params
+ * @param {string} params.evidenceId
+ * @param {string} [params.requirementId]
+ * @param {string} [params.templateId]
+ * @param {Record<string, any>} params.context
+ * @param {string} [params.actorName]
+ * @param {boolean} [params.simulatePdfError]
+ * @param {(stage: "DOCX" | "PDF") => void} [params.onStage]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<{ evidence?: EvidenceItem, version: EvidenceVersionItem }>}
+ */
+export async function generateFromTemplate(
+  {
+    evidenceId,
+    requirementId,
+    templateId,
+    context,
+    actorName,
+    simulatePdfError = false,
+    onStage,
+  },
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    onStage?.("DOCX");
+    const { data } = await apiClient.post(
+      "/api/evidences/generate/",
+      {
+        evidence_id: evidenceId,
+        requirement_id: requirementId || context?.requirementId || evidenceId,
+        template_id: templateId,
+        context,
+      },
+      { signal: options.signal }
+    );
+    onStage?.("PDF");
+    return {
+      version: normalizeVersionRow({
+        id: data.version_id,
+        version_no: data.version_no,
+        language_code: data.language_code,
+        status: data.status,
+        source: "TEMPLATE",
+        original_name: `${data.evidence_code || "evidence"}_v${data.version_no}.docx`,
+        docx_download_url: data.docx_download_url,
+        pdf_download_url: data.pdf_download_url,
+      }),
+    };
   }
+
   const ev = mockEvidences.find((item) => item.id === evidenceId);
   if (!ev) throw new Error("Không tìm thấy minh chứng để sinh từ mẫu.");
   const tpl = ENRICHED_TEMPLATES.find((t) => t.id === templateId) || ENRICHED_TEMPLATES[0];
 
   onStage?.("DOCX");
-  await delay(650);
+  await delay(650, options.signal);
 
   onStage?.("PDF");
-  await delay(700);
+  await delay(700, options.signal);
   if (simulatePdfError) {
     appendAudit({
       action: "GENERATE_PDF_FAILED",
@@ -493,23 +950,52 @@ export async function generateFromTemplate({
   return { evidence: structuredClone(ev), version: newVer };
 }
 
-export async function uploadExternalFile({
-  evidenceId,
-  fileName,
-  fileSize,
-  forcedSha256,
-  languageCode,
-  changeNote,
-  actorName,
-}) {
-  if (!USE_MOCK_API) {
+/**
+ * POST /api/evidences/<id>/upload/
+ * Tải lên tập tin ngoài (.docx hoặc .pdf) qua multipart/form-data.
+ * @param {Object} params
+ * @param {string} params.evidenceId
+ * @param {File} [params.file]
+ * @param {string} params.fileName
+ * @param {number} [params.fileSize]
+ * @param {string | null} [params.forcedSha256]
+ * @param {string} [params.languageCode]
+ * @param {string} [params.changeNote]
+ * @param {string} [params.actorName]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<{ evidence?: EvidenceItem, version: EvidenceVersionItem, duplicateOfVersionNo: number | null }>}
+ */
+export async function uploadExternalFile(
+  {
+    evidenceId,
+    file,
+    fileName,
+    fileSize,
+    forcedSha256,
+    languageCode = "vi",
+    changeNote = "",
+    actorName,
+  },
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
     const form = new FormData();
+    if (file instanceof File || file instanceof Blob) {
+      form.append("file", file, fileName || file.name);
+    }
     form.append("language_code", languageCode);
     form.append("change_note", changeNote);
-    const { data } = await apiClient.post(`/evidences/${evidenceId}/upload/`, form);
-    return data;
+    const { data } = await apiClient.post(`/api/evidences/${evidenceId}/upload/`, form, {
+      headers: { "Content-Type": "multipart/form-data" },
+      signal: options.signal,
+    });
+    return {
+      version: normalizeVersionRow(data),
+      duplicateOfVersionNo: data.duplicate_of_version_no ?? null,
+    };
   }
-  await delay(420);
+
+  await delay(420, options.signal);
   const lower = (fileName || "").toLowerCase();
   if (lower.endsWith(".docm")) {
     throw new Error("Hệ thống từ chối tập tin chứa macro (.docm) theo chính sách bảo mật.");
@@ -517,7 +1003,7 @@ export async function uploadExternalFile({
   if (!lower.endsWith(".docx") && !lower.endsWith(".pdf")) {
     throw new Error("Chỉ chấp nhận định dạng tập tin .docx hoặc .pdf.");
   }
-  if (fileSize > 50 * 1024 * 1024) {
+  if ((fileSize || 0) > 50 * 1024 * 1024) {
     throw new Error("Dung lượng tập tin vượt quá giới hạn tối đa 50 MB.");
   }
   const ev = mockEvidences.find((item) => item.id === evidenceId);
@@ -573,8 +1059,142 @@ export async function uploadExternalFile({
   };
 }
 
-export async function toggleRemoteEditLock({ evidenceId, editorName = "Trần Quốc Bảo" }) {
-  await delay(120);
+/**
+ * GET /api/evidence-versions/<id>/editor-config/
+ * Lấy cấu hình phiên biên tập OnlyOffice kèm JWT và document.key.
+ * Trả HTTP 409 nếu có người khác đang giữ khóa phiên biên tập.
+ * @param {string} versionId
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<EditorConfigResponse>}
+ */
+export async function fetchEditorConfig(versionId, options = {}) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get(
+      `/api/evidence-versions/${versionId}/editor-config/`,
+      { signal: options.signal }
+    );
+    return data;
+  }
+
+  await delay(120, options.signal);
+  throwIfAborted(options.signal);
+  return {
+    document: {
+      fileType: "docx",
+      key: `mock-${versionId}`,
+      title: `${versionId}.docx`,
+    },
+    editorConfig: {
+      mode: "edit",
+      lang: "vi",
+    },
+  };
+}
+
+/**
+ * GET /api/evidence-versions/<id>/download/?format=docx|pdf
+ * Tải xuống tệp DOCX hoặc PDF của phiên bản minh chứng.
+ * @param {Object} params
+ * @param {string} params.versionId
+ * @param {"docx" | "pdf"} [params.format]
+ * @param {string} [params.fileName]
+ * @param {string} [params.evidenceCode]
+ * @param {number} [params.versionNo]
+ * @param {string} [params.contentPreview]
+ * @param {string} [params.sha256]
+ * @param {string} [params.title]
+ * @param {string} [params.languageCode]
+ * @param {string} [params.actorName]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<{ fileName: string, blob: Blob }>}
+ */
+export async function downloadEvidenceVersion(
+  {
+    versionId,
+    format = "docx",
+    fileName,
+    evidenceCode,
+    versionNo,
+    contentPreview,
+    sha256,
+    title,
+    languageCode = "vi",
+    actorName,
+  },
+  options = {}
+) {
+  const ext = format === "pdf" ? "pdf" : "docx";
+  const resolvedName =
+    fileName || `${evidenceCode || "minh_chung"}_v${versionNo || 1}.${ext}`;
+
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get(`/api/evidence-versions/${versionId}/download/`, {
+      params: { format: ext },
+      responseType: "blob",
+      signal: options.signal,
+    });
+    const blob = data instanceof Blob ? data : new Blob([data]);
+    triggerFileBlobDownload(resolvedName, blob);
+    return { fileName: resolvedName, blob };
+  }
+
+  await delay(100, options.signal);
+  const body = `${contentPreview || title || resolvedName}\n\n---\nMã MC: ${
+    evidenceCode || ""
+  }\nPhiên bản: v${versionNo || 1} (${languageCode.toUpperCase()})\nSHA-256: ${
+    sha256 || ""
+  }`;
+  const blob = new Blob([body], { type: "text/plain;charset=utf-8" });
+  triggerFileBlobDownload(resolvedName, blob);
+  if (evidenceCode) {
+    appendAudit({
+      action: "DOWNLOAD",
+      actionLabel: "Tải xuống tập tin",
+      evidenceCode,
+      versionNo,
+      actorName,
+      oldValues: {},
+      newValues: { version_no: versionNo, format: ext, file_name: resolvedName },
+    });
+  }
+  return { fileName: resolvedName, blob };
+}
+
+/**
+ * GET /api/evidence-versions/<id>/preview/
+ * Lấy luồng PDF xem trước inline cho ngăn Drawer xem trước.
+ * @param {string} versionId
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<{ blobUrl: string | null, contentText?: string }>}
+ */
+export async function previewEvidenceVersion(versionId, options = {}) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get(`/api/evidence-versions/${versionId}/preview/`, {
+      responseType: "blob",
+      signal: options.signal,
+    });
+    const blob = data instanceof Blob ? data : new Blob([data], { type: "application/pdf" });
+    return { blobUrl: URL.createObjectURL(blob) };
+  }
+
+  await delay(80, options.signal);
+  for (const ev of mockEvidences) {
+    const ver = ev.versions?.find((v) => v.id === versionId);
+    if (ver) {
+      return {
+        blobUrl: null,
+        contentText: ver.contentPreview || `${ev.code} — ${ev.title}`,
+      };
+    }
+  }
+  return { blobUrl: null, contentText: "" };
+}
+
+export async function toggleRemoteEditLock(
+  { evidenceId, editorName = "Trần Quốc Bảo" },
+  options = {}
+) {
+  await delay(120, options.signal);
   const ev = mockEvidences.find((item) => item.id === evidenceId);
   if (!ev) throw new Error("Không tìm thấy minh chứng.");
   ev.remoteLock = ev.remoteLock
@@ -586,12 +1206,27 @@ export async function toggleRemoteEditLock({ evidenceId, editorName = "Trần Qu
   return structuredClone(ev);
 }
 
-export async function openEditSession({ evidenceId, versionId, actorName }) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.post(`/evidence-versions/${versionId}/edit-sessions/`);
+/**
+ * Mở phiên biên tập (edit session) cho phiên bản DOCX.
+ * @param {Object} params
+ * @param {string} params.evidenceId
+ * @param {string} params.versionId
+ * @param {string} [params.actorName]
+ * @param {ApiCallOptions} [options]
+ */
+export async function openEditSession(
+  { evidenceId, versionId, actorName },
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.post(
+      `/api/evidence-versions/${versionId}/edit-sessions/`,
+      {},
+      { signal: options.signal }
+    );
     return data;
   }
-  await delay(160);
+  await delay(160, options.signal);
   const ev = mockEvidences.find((item) => item.id === evidenceId);
   if (ev?.remoteLock && ev.remoteLock.editorName !== actorName) {
     throw new Error(`Đang được ${ev.remoteLock.editorName} chỉnh sửa (HTTP 409).`);
@@ -620,23 +1255,41 @@ export async function openEditSession({ evidenceId, versionId, actorName }) {
   return session;
 }
 
-export async function saveEditorVersion({
-  evidenceId,
-  baseVersionId,
-  contentText,
-  changeNote,
-  actorName,
-  simulateError = false,
-}) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.post(`/onlyoffice/callback/${baseVersionId}/`, {
-      status: 2,
-      contentText,
-    });
+/**
+ * Lưu phiên bản mới từ trình biên tập OnlyOffice.
+ * @param {Object} params
+ * @param {string} params.evidenceId
+ * @param {string} params.baseVersionId
+ * @param {string} params.contentText
+ * @param {string} [params.changeNote]
+ * @param {string} [params.actorName]
+ * @param {boolean} [params.simulateError]
+ * @param {ApiCallOptions} [options]
+ */
+export async function saveEditorVersion(
+  {
+    evidenceId,
+    baseVersionId,
+    contentText,
+    changeNote,
+    actorName,
+    simulateError = false,
+  },
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.post(
+      `/onlyoffice/callback/${baseVersionId}/`,
+      {
+        status: 2,
+        contentText,
+      },
+      { signal: options.signal }
+    );
     return data;
   }
   // Độ trễ xác nhận kho lưu trữ 1,5 giây theo yêu cầu
-  await delay(1500);
+  await delay(1500, options.signal);
 
   if (simulateError) {
     throw new Error(
@@ -680,12 +1333,28 @@ export async function saveEditorVersion({
   return { evidence: structuredClone(ev), version: newVer };
 }
 
-export async function abortEditSession({ evidenceCode, versionId, actorName }) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.post(`/edit-sessions/${versionId}/abort/`);
+/**
+ * Hủy phiên biên tập không lưu (ABORTED).
+ * @param {Object} params
+ * @param {string} [params.evidenceCode]
+ * @param {string} [params.sessionId]
+ * @param {string} params.versionId
+ * @param {string} [params.actorName]
+ * @param {ApiCallOptions} [options]
+ */
+export async function abortEditSession(
+  { evidenceCode, sessionId, versionId, actorName },
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.post(
+      `/api/edit-sessions/${sessionId || versionId}/abort/`,
+      {},
+      { signal: options.signal }
+    );
     return data;
   }
-  await delay(150);
+  await delay(150, options.signal);
   delete mockActiveSessions[versionId];
   appendAudit({
     action: "ABORT_EDIT_SESSION",
@@ -698,12 +1367,27 @@ export async function abortEditSession({ evidenceCode, versionId, actorName }) {
   return { status: "ABORTED" };
 }
 
-export async function restoreVersion({ evidenceId, sourceVersionId, actorName }) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.post(`/evidence-versions/${sourceVersionId}/restore/`);
-    return data;
+/**
+ * Khôi phục từ phiên bản cũ thành bản nháp mới.
+ * @param {Object} params
+ * @param {string} params.evidenceId
+ * @param {string} params.sourceVersionId
+ * @param {string} [params.actorName]
+ * @param {ApiCallOptions} [options]
+ */
+export async function restoreVersion(
+  { evidenceId, sourceVersionId, actorName },
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.post(
+      `/api/evidence-versions/${sourceVersionId}/restore/`,
+      {},
+      { signal: options.signal }
+    );
+    return { version: normalizeVersionRow(data) };
   }
-  await delay(200);
+  await delay(200, options.signal);
   const ev = mockEvidences.find((item) => item.id === evidenceId);
   if (!ev) throw new Error("Không tìm thấy minh chứng.");
   const src = ev.versions.find((v) => v.id === sourceVersionId);
@@ -735,24 +1419,39 @@ export async function restoreVersion({ evidenceId, sourceVersionId, actorName })
   return { evidence: structuredClone(ev), version: restored };
 }
 
-export async function compareVersions({ evidenceId, versionAId, versionBId }) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.get("/evidence-versions/compare/", {
+/**
+ * So sánh song song hai phiên bản.
+ * @param {Object} params
+ * @param {string} params.evidenceId
+ * @param {string} params.versionAId
+ * @param {string} params.versionBId
+ * @param {ApiCallOptions} [options]
+ */
+export async function compareVersions(
+  { evidenceId, versionAId, versionBId },
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get("/api/evidence-versions/compare/", {
       params: { a: versionAId, b: versionBId },
+      signal: options.signal,
     });
     return data;
   }
-  await delay(140);
+  await delay(140, options.signal);
   const ev = mockEvidences.find((item) => item.id === evidenceId);
   if (!ev) throw new Error("Không tìm thấy minh chứng.");
   const verA = ev.versions.find((v) => v.id === versionAId);
   const verB = ev.versions.find((v) => v.id === versionBId);
   if (!verA || !verB) throw new Error("Cần chọn đủ 2 phiên bản hợp lệ để so sánh.");
 
-  // Sắp xếp bản cũ ở trái (left) và bản mới hơn ở phải (right)
   const [older, newer] = verA.versionNo <= verB.versionNo ? [verA, verB] : [verB, verA];
-  const oldLines = (older.contentPreview || "").split("\n").filter((l) => l.trim().length > 0);
-  const newLines = (newer.contentPreview || "").split("\n").filter((l) => l.trim().length > 0);
+  const oldLines = (older.contentPreview || "")
+    .split("\n")
+    .filter((l) => l.trim().length > 0);
+  const newLines = (newer.contentPreview || "")
+    .split("\n")
+    .filter((l) => l.trim().length > 0);
 
   const oldSet = new Set(oldLines);
   const newSet = new Set(newLines);
@@ -774,12 +1473,31 @@ export async function compareVersions({ evidenceId, versionAId, versionBId }) {
   };
 }
 
-export async function submitForApproval({ evidenceId, versionId, actorName }) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.post(`/evidence-versions/${versionId}/submit/`);
+/**
+ * POST /api/evidence-versions/<id>/submit/
+ * Gửi một phiên bản đang soạn lên hàng chờ phê duyệt.
+ * @param {Object} params
+ * @param {string} params.evidenceId
+ * @param {string} params.versionId
+ * @param {string} [params.comment]
+ * @param {string} [params.actorName]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<EvidenceItem | Record<string, any>>}
+ */
+export async function submitForApproval(
+  { evidenceId, versionId, comment, actorName },
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.post(
+      `/api/evidence-versions/${versionId}/submit/`,
+      comment ? { comment } : {},
+      { signal: options.signal }
+    );
     return data;
   }
-  await delay(200);
+
+  await delay(200, options.signal);
   const ev = mockEvidences.find((item) => item.id === evidenceId);
   if (!ev) throw new Error("Không tìm thấy minh chứng.");
   if (ev.requirement?.isMandatory && !ev.hasPrimaryLink) {
@@ -802,7 +1520,7 @@ export async function submitForApproval({ evidenceId, versionId, actorName }) {
       actorName,
       createdAt: ev.submittedAt,
       versionNo: ver.versionNo,
-      note: "Gửi phiên bản lên hàng chờ phê duyệt.",
+      note: comment || "Gửi phiên bản lên hàng chờ phê duyệt.",
     },
     ...(ev.approvalHistory || []),
   ];
@@ -819,12 +1537,33 @@ export async function submitForApproval({ evidenceId, versionId, actorName }) {
   return structuredClone(ev);
 }
 
-export async function approveEvidence({ evidenceId, versionId, actorName }) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.post(`/approval-events/${versionId}/approve/`);
+/**
+ * POST /api/approval-events/<id>/approve/
+ * Phê duyệt hồ sơ minh chứng đang chờ duyệt.
+ * @param {Object} params
+ * @param {string} [params.evidenceId]
+ * @param {string} [params.approvalEventId]
+ * @param {string} [params.versionId]
+ * @param {string} [params.comment]
+ * @param {string} [params.actorName]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<EvidenceItem | Record<string, any>>}
+ */
+export async function approveEvidence(
+  { evidenceId, approvalEventId, versionId, comment, actorName },
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    const targetId = approvalEventId || versionId;
+    const { data } = await apiClient.post(
+      `/api/approval-events/${targetId}/approve/`,
+      comment ? { comment } : {},
+      { signal: options.signal }
+    );
     return data;
   }
-  await delay(180);
+
+  await delay(180, options.signal);
   const ev = mockEvidences.find((item) => item.id === evidenceId);
   if (!ev) throw new Error("Không tìm thấy minh chứng.");
   const ver = ev.versions.find((v) => v.id === versionId) || ev.versions[0];
@@ -850,7 +1589,7 @@ export async function approveEvidence({ evidenceId, versionId, actorName }) {
       actorName,
       createdAt: nowIso,
       versionNo: ver.versionNo,
-      note: `Đã phê duyệt v${ver.versionNo} làm bản hiện hành.`,
+      note: comment || `Đã phê duyệt v${ver.versionNo} làm bản hiện hành.`,
     },
     ...(ev.approvalHistory || []),
   ];
@@ -867,42 +1606,87 @@ export async function approveEvidence({ evidenceId, versionId, actorName }) {
   return structuredClone(ev);
 }
 
-export async function batchApproveEvidences({ items, actorName }) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.post("/approval-events/batch-approve/", { items });
-    return data;
+/**
+ * Phê duyệt hàng loạt nhiều hồ sơ Chờ duyệt.
+ * @param {Object} params
+ * @param {Array<{ evidenceId: string, approvalEventId?: string, versionId: string }>} params.items
+ * @param {string} [params.actorName]
+ * @param {ApiCallOptions} [options]
+ */
+export async function batchApproveEvidences({ items, actorName }, options = {}) {
+  if (!isMockApiEnabled()) {
+    const results = [];
+    for (const item of items) {
+      const res = await approveEvidence(
+        {
+          evidenceId: item.evidenceId,
+          approvalEventId: item.approvalEventId,
+          versionId: item.versionId,
+          actorName,
+        },
+        options
+      );
+      results.push(res);
+    }
+    return { count: results.length, results };
   }
-  await delay(260);
+
+  await delay(260, options.signal);
   const approved = [];
   for (const item of items) {
     const ev = mockEvidences.find((e) => e.id === item.evidenceId);
     if (!ev || ev.status !== "SUBMITTED") continue;
-    const res = await approveEvidence({
-      evidenceId: item.evidenceId,
-      versionId: item.versionId,
-      actorName,
-    });
+    const res = await approveEvidence(
+      {
+        evidenceId: item.evidenceId,
+        versionId: item.versionId,
+        actorName,
+      },
+      options
+    );
     approved.push(res);
   }
   return { count: approved.length, results: approved };
 }
 
-export async function rejectEvidence({ evidenceId, versionId, reason, actorName }) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.post(`/approval-events/${versionId}/reject/`, { reason });
-    return data;
-  }
-  await delay(180);
-  if (!reason || !reason.trim()) {
+/**
+ * POST /api/approval-events/<id>/reject/
+ * Trả lại hồ sơ minh chứng với lý do bắt buộc.
+ * @param {Object} params
+ * @param {string} [params.evidenceId]
+ * @param {string} [params.approvalEventId]
+ * @param {string} [params.versionId]
+ * @param {string} params.reason
+ * @param {string} [params.actorName]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<EvidenceItem | Record<string, any>>}
+ */
+export async function rejectEvidence(
+  { evidenceId, approvalEventId, versionId, reason, actorName },
+  options = {}
+) {
+  if (!reason || !String(reason).trim()) {
     throw new Error("Bắt buộc phải nhập lý do trả lại hồ sơ.");
   }
+
+  if (!isMockApiEnabled()) {
+    const targetId = approvalEventId || versionId;
+    const { data } = await apiClient.post(
+      `/api/approval-events/${targetId}/reject/`,
+      { reason: String(reason).trim() },
+      { signal: options.signal }
+    );
+    return data;
+  }
+
+  await delay(180, options.signal);
   const ev = mockEvidences.find((item) => item.id === evidenceId);
   if (!ev) throw new Error("Không tìm thấy minh chứng.");
   const ver = ev.versions.find((v) => v.id === versionId) || ev.versions[0];
   const nowIso = new Date().toISOString();
   if (ver) ver.status = "REJECTED";
   ev.status = "REJECTED";
-  ev.rejectReason = reason.trim();
+  ev.rejectReason = String(reason).trim();
   ev.updatedAt = nowIso;
   ev.approvalHistory = [
     {
@@ -912,7 +1696,7 @@ export async function rejectEvidence({ evidenceId, versionId, reason, actorName 
       actorName,
       createdAt: nowIso,
       versionNo: ver?.versionNo || 1,
-      note: reason.trim(),
+      note: String(reason).trim(),
     },
     ...(ev.approvalHistory || []),
   ];
@@ -924,25 +1708,46 @@ export async function rejectEvidence({ evidenceId, versionId, reason, actorName 
     versionNo: ver?.versionNo || 1,
     actorName,
     oldValues: { status: "SUBMITTED" },
-    newValues: { status: "REJECTED", reason: reason.trim() },
+    newValues: { status: "REJECTED", reason: String(reason).trim() },
   });
   return structuredClone(ev);
 }
 
-export async function replaceEvidence({ evidenceId, newVersionId, reason, actorName }) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.post(`/evidences/${evidenceId}/replace/`, {
-      new_version_id: newVersionId,
-      reason,
-    });
+/**
+ * POST /api/evidences/<id>/replace/
+ * Thay thế phiên bản hiện hành của minh chứng bằng phiên bản mới.
+ * @param {Object} params
+ * @param {string} params.evidenceId
+ * @param {string | null} [params.oldVersionId]
+ * @param {string} params.newVersionId
+ * @param {string} [params.reason]
+ * @param {string} [params.actorName]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<EvidenceItem | Record<string, any>>}
+ */
+export async function replaceEvidence(
+  { evidenceId, oldVersionId, newVersionId, reason, actorName },
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.post(
+      `/api/evidences/${evidenceId}/replace/`,
+      {
+        old_version_id: oldVersionId,
+        new_version_id: newVersionId,
+        reason,
+      },
+      { signal: options.signal }
+    );
     return data;
   }
-  await delay(200);
+
+  await delay(200, options.signal);
   const ev = mockEvidences.find((item) => item.id === evidenceId);
   if (!ev) throw new Error("Không tìm thấy minh chứng.");
   const target = ev.versions.find((v) => v.id === newVersionId) || ev.versions[0];
   if (!target) throw new Error("Không tìm thấy phiên bản thay thế.");
-  const oldCurrentId = ev.currentVersionId;
+  const oldCurrentId = oldVersionId || ev.currentVersionId;
   const nowIso = new Date().toISOString();
 
   ev.versions = ev.versions.map((v) => {
@@ -975,11 +1780,23 @@ export async function replaceEvidence({ evidenceId, newVersionId, reason, actorN
     versionNo: target.versionNo,
     actorName,
     oldValues: { old_version_id: oldCurrentId },
-    newValues: { new_version_id: target.id, version_no: target.versionNo, reason: reason || "" },
+    newValues: {
+      new_version_id: target.id,
+      version_no: target.versionNo,
+      reason: reason || "",
+    },
   });
   return structuredClone(ev);
 }
 
+/**
+ * Ghi nhận audit log tải xuống ở chế độ mock.
+ * @param {Object} params
+ * @param {string} params.evidenceCode
+ * @param {number} params.versionNo
+ * @param {string} params.format
+ * @param {string} [params.actorName]
+ */
 export async function recordDownloadAudit({ evidenceCode, versionNo, format, actorName }) {
   appendAudit({
     action: "DOWNLOAD",
@@ -993,14 +1810,28 @@ export async function recordDownloadAudit({ evidenceCode, versionNo, format, act
   return { ok: true };
 }
 
-export async function fetchAuditLogs({ evidenceCode, limit, simulateError = false } = {}) {
-  if (!USE_MOCK_API) {
-    const { data } = await apiClient.get("/audit-logs/", {
+/**
+ * Lấy danh sách nhật ký kiểm toán.
+ * @param {Object} [params]
+ * @param {string} [params.evidenceCode]
+ * @param {number} [params.limit]
+ * @param {boolean} [params.simulateError]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<AuditLogItem[]>}
+ */
+export async function fetchAuditLogs(
+  { evidenceCode, limit, simulateError = false } = {},
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get("/api/audit-logs/", {
       params: { evidence_code: evidenceCode, limit },
+      signal: options.signal,
     });
     return data;
   }
-  await delay(120);
+  await delay(120, options.signal);
+  throwIfAborted(options.signal);
   if (simulateError) {
     throw new Error("Không thể tải nhật ký kiểm toán.");
   }
@@ -1010,3 +1841,207 @@ export async function fetchAuditLogs({ evidenceCode, limit, simulateError = fals
   if (limit) logs = logs.slice(0, limit);
   return structuredClone(logs);
 }
+
+/** @type {InstitutionProfileData} */
+let mockInstitutionProfile = {
+  ten_co_quan_chu_quan: "BỘ GIÁO DỤC VÀ ĐÀO TẠO",
+  ten_co_quan: "TRƯỜNG ĐẠI HỌC CÔNG NGHỆ MẪU QEMS",
+  ky_hieu_co_quan: "ĐHM",
+  dia_danh: "TP. Hồ Chí Minh",
+  dia_chi: "Số 01 Đường Mẫu, Phường Trung Tâm, TP. Mẫu",
+  email: "vanthu@qems-example.edu.vn",
+  website: "https://qems-example.edu.vn",
+  dien_thoai: "028-0000-0000",
+  fax: "028-0000-0001",
+  danh_sach_nguoi_ky: [
+    { ho_ten: "Nguyễn Văn An", chuc_vu: "HIỆU TRƯỞNG", quyen_han_mac_dinh: null },
+    { ho_ten: "Trần Thị Bình", chuc_vu: "PHÓ HIỆU TRƯỞNG", quyen_han_mac_dinh: "KT." },
+    { ho_ten: "Lê Minh Châu", chuc_vu: "TRƯỞNG PHÒNG ĐBCL", quyen_han_mac_dinh: "TL." },
+  ],
+  danh_sach_don_vi_soan: [
+    { ma_vt: "ĐBCL", ten: "Phòng Đảm bảo chất lượng" },
+    { ma_vt: "ĐT", ten: "Phòng Đào tạo" },
+    { ma_vt: "CNTT", ten: "Khoa Công nghệ Thông tin" },
+    { ma_vt: "VP", ten: "Văn phòng Trường" },
+  ],
+  noi_nhan_mac_dinh: {
+    QD: ["Như Điều 3", "Ban Giám hiệu", "Phòng ĐBCL", "Lưu: VT, ĐBCL."],
+    CV: ["Như trên", "Ban Giám hiệu (để b/c)", "Lưu: VT, VP."],
+    TB: ["Các đơn vị thuộc Trường", "Ban Giám hiệu", "Lưu: VT, ĐT."],
+    KH: ["Ban Giám hiệu", "Các Khoa, Phòng liên quan", "Lưu: VT, ĐBCL."],
+    BC: ["Hội đồng Tự đánh giá", "Ban Giám hiệu", "Lưu: VT, ĐBCL."],
+    BB: ["Thành viên dự họp", "Phòng ĐBCL", "Lưu: VT."],
+    TTR: ["Ban Giám hiệu", "Phòng Kế hoạch - Tài chính", "Lưu: VT, VP."],
+    HD: ["Các Khoa, Bộ môn", "Phòng ĐBCL", "Lưu: VT, ĐBCL."],
+  },
+  source: "mock_config",
+  program_id: null,
+};
+
+const DOC_TYPE_ABBR_FALLBACK = {
+  QD: "QĐ",
+  CV: "CV",
+  TB: "TB",
+  KH: "KH",
+  BC: "BC",
+  BB: "BB",
+  TTR: "TTr",
+  HD: "HD",
+};
+
+const mockNextNumberState = {};
+
+/**
+ * GET /api/nd30/institution-profile/?program_id=
+ * Lấy hồ sơ cơ quan ban hành văn bản (chỉ đọc từ Phân hệ A / cấu hình).
+ * @param {{ programId?: string }} [params]
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<InstitutionProfileData>}
+ */
+export async function fetchInstitutionProfile({ programId } = {}, options = {}) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get("/api/nd30/institution-profile/", {
+      params: { program_id: programId || undefined },
+      signal: options.signal,
+    });
+    return data;
+  }
+  await delay(90, options.signal);
+  throwIfAborted(options.signal);
+  return structuredClone({
+    ...mockInstitutionProfile,
+    program_id: programId || null,
+  });
+}
+
+/**
+ * Cập nhật hồ sơ cơ quan trong chế độ giao diện Admin (lưu cục bộ khi dùng mock).
+ * @param {Partial<InstitutionProfileData>} patch
+ * @returns {Promise<InstitutionProfileData>}
+ */
+export async function saveInstitutionProfileMock(patch) {
+  await delay(80);
+  mockInstitutionProfile = {
+    ...mockInstitutionProfile,
+    ...patch,
+  };
+  return structuredClone(mockInstitutionProfile);
+}
+
+/**
+ * GET /api/nd30/next-number/?doc_type=QD&year=2026
+ * Gợi ý số và ký hiệu văn bản tiếp theo theo cơ quan / loại văn bản / năm.
+ * @param {{ docType: string, year?: number, programId?: string, donViSoan?: string }} params
+ * @param {ApiCallOptions} [options]
+ * @returns {Promise<NextNumberSuggestion>}
+ */
+export async function fetchNextDocumentNumber(
+  { docType = "QD", year = new Date().getFullYear(), programId, donViSoan } = {},
+  options = {}
+) {
+  const code = String(docType || "QD").trim().toUpperCase();
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get("/api/nd30/next-number/", {
+      params: {
+        doc_type: code,
+        year,
+        program_id: programId || undefined,
+        don_vi_soan: donViSoan || undefined,
+      },
+      signal: options.signal,
+    });
+    return data;
+  }
+  await delay(80, options.signal);
+  throwIfAborted(options.signal);
+  const orgAbbr = (mockInstitutionProfile.ky_hieu_co_quan || "ĐHM").trim().toUpperCase();
+  const key = `${orgAbbr}:${code}:${year}`;
+  const nextInt = (mockNextNumberState[key] || 0) + 1;
+  mockNextNumberState[key] = nextInt;
+  const so = nextInt < 10 ? `0${nextInt}` : String(nextInt);
+  const abbr = DOC_TYPE_ABBR_FALLBACK[code] || code;
+  const unit = (donViSoan || "").trim().toUpperCase();
+  const kyHieu =
+    code === "CV"
+      ? unit
+        ? `${orgAbbr}-${unit}`
+        : `${abbr}-${orgAbbr}`
+      : unit
+      ? `${abbr}-${orgAbbr}-${unit}`
+      : `${abbr}-${orgAbbr}`;
+
+  return {
+    doc_type: code,
+    year,
+    suggested_number: nextInt,
+    so,
+    ky_hieu: kyHieu,
+    so_ky_hieu: `Số: ${so}/${kyHieu}`,
+    ky_hieu_co_quan: orgAbbr,
+    rule_set_version: "ND30-2020.1",
+  };
+}
+
+/**
+ * Điền sẵn các trường đang trống trên form soạn thảo từ hồ sơ cơ quan.
+ * Không ghi đè các trường người dùng đã nhập giá trị.
+ * @param {Record<string, any>} currentForm
+ * @param {InstitutionProfileData} profile
+ * @param {{ docType?: string, signer?: SignerProfileItem | null, nextNumber?: NextNumberSuggestion | null }} [opts]
+ * @returns {{ nextForm: Record<string, any>, appliedFields: string[] }}
+ */
+export function applyInstitutionProfileToForm(
+  currentForm,
+  profile,
+  { docType = "QD", signer = null, nextNumber = null } = {}
+) {
+  const nextForm = { ...currentForm };
+  const appliedFields = [];
+  const isEmpty = (v) => v === undefined || v === null || String(v).trim() === "";
+
+  if (isEmpty(nextForm.coQuanChuQuan) && profile.ten_co_quan_chu_quan) {
+    nextForm.coQuanChuQuan = profile.ten_co_quan_chu_quan;
+    appliedFields.push("Cơ quan chủ quản");
+  }
+  if (isEmpty(nextForm.coQuanBanHanh) && profile.ten_co_quan) {
+    nextForm.coQuanBanHanh = profile.ten_co_quan;
+    appliedFields.push("Cơ quan ban hành");
+  }
+  if (isEmpty(nextForm.diaDanh) && profile.dia_danh) {
+    nextForm.diaDanh = profile.dia_danh;
+    appliedFields.push("Địa danh");
+  }
+  if (isEmpty(nextForm.diaChiCoQuan) && profile.dia_chi) {
+    nextForm.diaChiCoQuan = profile.dia_chi;
+    appliedFields.push("Địa chỉ cơ quan");
+  }
+
+  const chosenSigner = signer || profile.danh_sach_nguoi_ky?.[0] || null;
+  if (isEmpty(nextForm.signerName) && chosenSigner?.ho_ten) {
+    nextForm.signerName = chosenSigner.ho_ten;
+    appliedFields.push("Người ký");
+  }
+  if (isEmpty(nextForm.chucVuKy) && chosenSigner?.chuc_vu) {
+    nextForm.chucVuKy = chosenSigner.chuc_vu;
+    appliedFields.push("Chức vụ ký");
+  }
+  if (isEmpty(nextForm.quyenHanKy) && chosenSigner?.quyen_han_mac_dinh) {
+    nextForm.quyenHanKy = chosenSigner.quyen_han_mac_dinh;
+    appliedFields.push("Quyền hạn ký");
+  }
+
+  const code = String(docType || nextForm.docType || "QD").trim().toUpperCase();
+  const recipients = profile.noi_nhan_mac_dinh?.[code] || [];
+  if (isEmpty(nextForm.noiNhan) && recipients.length > 0) {
+    nextForm.noiNhan = recipients.join("\n");
+    appliedFields.push("Nơi nhận mặc định");
+  }
+
+  if (isEmpty(nextForm.decisionNo) && nextNumber?.so && nextNumber?.ky_hieu) {
+    nextForm.decisionNo = `${nextNumber.so}/${nextNumber.ky_hieu}`;
+    appliedFields.push("Số, ký hiệu");
+  }
+
+  return { nextForm, appliedFields };
+}
+

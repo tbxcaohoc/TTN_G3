@@ -34,7 +34,7 @@ export default function CompareDrawer({ open, evidenceCode, comparison, onClose 
 
   return (
     <div
-      className="fixed inset-0 z-40 flex justify-end bg-[#1F2937]/40"
+      className="fixed inset-0 z-40 flex justify-end bg-black/45"
       role="dialog"
       aria-modal="true"
       aria-label="So sánh hai phiên bản minh chứng"
@@ -42,20 +42,20 @@ export default function CompareDrawer({ open, evidenceCode, comparison, onClose 
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl bg-white h-full shadow-2xl border-l border-[#E5E9F0] flex flex-col"
+        className="w-full max-w-4xl bg-[var(--qems-bg-surface)] h-full shadow-2xl border-l border-[var(--qems-border)] flex flex-col"
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-[#E5E9F0] flex items-center justify-between gap-3">
+        <div className="px-5 py-4 border-b border-[var(--qems-border)] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#EAF1FF] text-[#2563EB] flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-[var(--qems-accent-soft)] text-[var(--qems-accent)] flex items-center justify-center">
               <GitCompare className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-[#1F2937]">
+              <h3 className="text-sm font-bold text-[var(--qems-text-primary)]">
                 So sánh phiên bản —{" "}
-                <span className="font-mono text-[#2563EB]">{evidenceCode}</span>
+                <span className="font-mono text-[var(--qems-accent)]">{evidenceCode}</span>
               </h3>
-              <p className="text-xs text-[#6B7280]">
+              <p className="text-xs text-[var(--qems-text-muted)]">
                 Đối chiếu <span className="font-mono font-semibold">v{older.versionNo}</span>{" "}
                 với <span className="font-mono font-semibold">v{newer.versionNo}</span>
               </p>
@@ -65,7 +65,7 @@ export default function CompareDrawer({ open, evidenceCode, comparison, onClose 
             type="button"
             onClick={onClose}
             aria-label="Đóng bảng so sánh"
-            className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#1F2937] hover:bg-[#F5F7FA]"
+            className="p-1.5 rounded-lg text-[var(--qems-text-muted)] hover:text-[var(--qems-text-primary)] hover:bg-[var(--qems-bg-hover)]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -74,46 +74,46 @@ export default function CompareDrawer({ open, evidenceCode, comparison, onClose 
         {/* Nội dung cuộn */}
         <div className="flex-1 overflow-y-auto qems-scroll p-5 space-y-5">
           {/* Metadata song song */}
-          <div className="border border-[#E5E9F0] rounded-xl overflow-hidden">
+          <div className="border border-[var(--qems-border)] rounded-xl overflow-hidden">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-[#F5F7FA] border-b border-[#E5E9F0]">
-                  <th className="py-2.5 px-3 w-40 font-semibold text-[#6B7280]">Thuộc tính</th>
-                  <th className="py-2.5 px-3 font-semibold text-[#1F2937]">
-                    Bản cũ — <span className="font-mono text-[#DC2626]">v{older.versionNo}</span>
+                <tr className="bg-[var(--qems-bg-subtle)] border-b border-[var(--qems-border)]">
+                  <th className="py-2.5 px-3 w-40 font-semibold text-[var(--qems-text-muted)]">Thuộc tính</th>
+                  <th className="py-2.5 px-3 font-semibold text-[var(--qems-text-primary)]">
+                    Bản cũ — <span className="font-mono text-[var(--qems-danger)]">v{older.versionNo}</span>
                   </th>
-                  <th className="py-2.5 px-3 font-semibold text-[#1F2937]">
-                    Bản mới — <span className="font-mono text-[#16A34A]">v{newer.versionNo}</span>
+                  <th className="py-2.5 px-3 font-semibold text-[var(--qems-text-primary)]">
+                    Bản mới — <span className="font-mono text-[var(--qems-success)]">v{newer.versionNo}</span>
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E9F0]">
+              <tbody className="divide-y divide-[var(--qems-border)]">
                 <tr>
-                  <td className="py-2 px-3 text-[#6B7280]">Trạng thái</td>
+                  <td className="py-2 px-3 text-[var(--qems-text-muted)]">Trạng thái</td>
                   <td className="py-2 px-3"><StatusBadge status={older.status} /></td>
                   <td className="py-2 px-3"><StatusBadge status={newer.status} /></td>
                 </tr>
                 <tr>
-                  <td className="py-2 px-3 text-[#6B7280]">Người tạo</td>
-                  <td className="py-2 px-3 font-medium text-[#1F2937]">{older.createdBy}</td>
-                  <td className="py-2 px-3 font-medium text-[#1F2937]">{newer.createdBy}</td>
+                  <td className="py-2 px-3 text-[var(--qems-text-muted)]">Người tạo</td>
+                  <td className="py-2 px-3 font-medium text-[var(--qems-text-primary)]">{older.createdBy}</td>
+                  <td className="py-2 px-3 font-medium text-[var(--qems-text-primary)]">{newer.createdBy}</td>
                 </tr>
                 <tr>
-                  <td className="py-2 px-3 text-[#6B7280]">Thời điểm</td>
-                  <td className="py-2 px-3 tabular-nums">{formatDateTime(older.createdAt)}</td>
-                  <td className="py-2 px-3 tabular-nums">{formatDateTime(newer.createdAt)}</td>
+                  <td className="py-2 px-3 text-[var(--qems-text-muted)]">Thời điểm</td>
+                  <td className="py-2 px-3 tabular-nums text-[var(--qems-text-secondary)]">{formatDateTime(older.createdAt)}</td>
+                  <td className="py-2 px-3 tabular-nums text-[var(--qems-text-secondary)]">{formatDateTime(newer.createdAt)}</td>
                 </tr>
                 <tr>
-                  <td className="py-2 px-3 text-[#6B7280]">Kích thước</td>
-                  <td className="py-2 px-3 font-mono">{formatBytes(older.sizeBytes)}</td>
-                  <td className="py-2 px-3 font-mono">{formatBytes(newer.sizeBytes)}</td>
+                  <td className="py-2 px-3 text-[var(--qems-text-muted)]">Kích thước</td>
+                  <td className="py-2 px-3 font-mono text-[var(--qems-text-secondary)]">{formatBytes(older.sizeBytes)}</td>
+                  <td className="py-2 px-3 font-mono text-[var(--qems-text-secondary)]">{formatBytes(newer.sizeBytes)}</td>
                 </tr>
                 <tr>
-                  <td className="py-2 px-3 text-[#6B7280]">SHA-256</td>
-                  <td className="py-2 px-3 font-mono text-[11px] text-[#4B5563]">
+                  <td className="py-2 px-3 text-[var(--qems-text-muted)]">SHA-256</td>
+                  <td className="py-2 px-3 font-mono text-[11px] text-[var(--qems-text-secondary)]">
                     {older.sha256?.slice(0, 20)}…
                   </td>
-                  <td className="py-2 px-3 font-mono text-[11px] text-[#4B5563]">
+                  <td className="py-2 px-3 font-mono text-[11px] text-[var(--qems-text-secondary)]">
                     {newer.sha256?.slice(0, 20)}…
                   </td>
                 </tr>
@@ -124,22 +124,22 @@ export default function CompareDrawer({ open, evidenceCode, comparison, onClose 
           {/* Khác biệt nội dung 2 cột */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <h4 className="font-semibold text-[#1F2937]">Khác biệt nội dung văn bản</h4>
-              <div className="flex items-center gap-3 text-[11px]">
+              <h4 className="font-semibold text-[var(--qems-text-primary)]">Khác biệt nội dung văn bản</h4>
+              <div className="flex items-center gap-3 text-[11px] text-[var(--qems-text-secondary)]">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded bg-[#FEE2E2] border border-[#FECACA]" />
+                  <span className="w-3 h-3 rounded bg-red-500/20 border border-red-500/40" />
                   Đoạn xóa (bản cũ)
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded bg-[#DCFCE7] border border-[#BBF7D0]" />
+                  <span className="w-3 h-3 rounded bg-emerald-500/20 border border-emerald-500/40" />
                   Đoạn thêm (bản mới)
                 </span>
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div className="rounded-xl border border-[#E5E9F0] overflow-hidden">
-                <div className="px-3 py-2 bg-[#F5F7FA] border-b border-[#E5E9F0] text-xs font-mono font-semibold text-[#374151]">
+              <div className="rounded-xl border border-[var(--qems-border)] overflow-hidden">
+                <div className="px-3 py-2 bg-[var(--qems-bg-subtle)] border-b border-[var(--qems-border)] text-xs font-mono font-semibold text-[var(--qems-text-secondary)]">
                   v{older.versionNo} · {older.fileName}
                 </div>
                 <div className="p-3 space-y-1.5 text-xs leading-relaxed">
@@ -148,8 +148,8 @@ export default function CompareDrawer({ open, evidenceCode, comparison, onClose 
                       key={idx}
                       className={`px-2.5 py-1.5 rounded-md ${
                         row.kind === "removed"
-                          ? "bg-[#FEE2E2] text-[#991B1B] border border-[#FECACA]"
-                          : "bg-white text-[#374151]"
+                          ? "bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/30"
+                          : "bg-[var(--qems-bg-surface)] text-[var(--qems-text-secondary)]"
                       }`}
                     >
                       {row.kind === "removed" && (
@@ -161,8 +161,8 @@ export default function CompareDrawer({ open, evidenceCode, comparison, onClose 
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#E5E9F0] overflow-hidden">
-                <div className="px-3 py-2 bg-[#F5F7FA] border-b border-[#E5E9F0] text-xs font-mono font-semibold text-[#374151]">
+              <div className="rounded-xl border border-[var(--qems-border)] overflow-hidden">
+                <div className="px-3 py-2 bg-[var(--qems-bg-subtle)] border-b border-[var(--qems-border)] text-xs font-mono font-semibold text-[var(--qems-text-secondary)]">
                   v{newer.versionNo} · {newer.fileName}
                 </div>
                 <div className="p-3 space-y-1.5 text-xs leading-relaxed">
@@ -171,8 +171,8 @@ export default function CompareDrawer({ open, evidenceCode, comparison, onClose 
                       key={idx}
                       className={`px-2.5 py-1.5 rounded-md ${
                         row.kind === "added"
-                          ? "bg-[#DCFCE7] text-[#166534] border border-[#BBF7D0]"
-                          : "bg-white text-[#374151]"
+                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                          : "bg-[var(--qems-bg-surface)] text-[var(--qems-text-secondary)]"
                       }`}
                     >
                       {row.kind === "added" && (

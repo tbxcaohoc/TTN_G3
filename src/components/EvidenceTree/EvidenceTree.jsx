@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { List } from "react-window";
-import { fetchEvidenceTree } from "../../api/evidenceService";
+import { fetchEvidenceTree, isRequestCanceled } from "../../api/evidenceService";
 import { useContextStore } from "../../store/useContextStore";
 import { useQemsStore } from "../../store/useQemsStore";
 import { useSelectionStore } from "../../store/useSelectionStore";
@@ -36,6 +36,8 @@ export default function EvidenceTree({
   searchInputRef,
   collapsed = false,
   onToggle,
+  inDrawer = false,
+  onCloseDrawer,
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -71,11 +73,22 @@ export default function EvidenceTree({
   const virtualListRef = useRef(null);
   const rowRefs = useRef({});
 
-  const loadTree = useCallback(async () => {
+  const activeControllerRef = useRef(null);
+
+  const loadTree = useCallback(async (externalSignal) => {
+    let localController = null;
+    if (!externalSignal) {
+      activeControllerRef.current?.abort();
+      localController = new AbortController();
+      activeControllerRef.current = localController;
+    }
+    const signal = externalSignal || localController?.signal;
+
     setLoading(true);
     setError("");
     try {
-      const data = await fetchEvidenceTree({ standardSetId, programId });
+      const data = await fetchEvidenceTree({ standardSetId, programId }, { signal });
+      if (signal?.aborted) return;
       setTreeData(data);
 
       // Mở mặc định TC đầu tiên nếu bộ chuẩn vừa đổi chưa có nhánh nào mở
@@ -94,15 +107,23 @@ export default function EvidenceTree({
         setSelectedEvidenceId(allIds[0]);
       }
     } catch (err) {
+      if (isRequestCanceled(err)) return;
       setError(err?.message || "Không thể tải cây minh chứng.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [standardSetId, programId, dataVersion]);
 
   useEffect(() => {
-    loadTree();
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+    loadTree(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [loadTree]);
 
   // Theo dõi chiều cao vùng cuộn cho react-window
@@ -250,8 +271,11 @@ export default function EvidenceTree({
       ) {
         navigate("/soan-thao-dich");
       }
+      if (inDrawer) {
+        onCloseDrawer?.();
+      }
     },
-    [setSelectedEvidenceId, location.pathname, navigate]
+    [setSelectedEvidenceId, location.pathname, navigate, inDrawer, onCloseDrawer]
   );
 
   const handleNodeClick = useCallback(
@@ -339,20 +363,20 @@ export default function EvidenceTree({
     setTooltip(null);
   }, []);
 
-  if (collapsed) {
+  if (!inDrawer && collapsed) {
     return (
-      <aside className="w-11 shrink-0 bg-white border-r border-[#E5E9F0] flex flex-col items-center py-3">
+      <aside className="w-11 shrink-0 bg-[var(--qems-bg-surface)] border-r border-[var(--qems-border)] flex flex-col items-center py-3">
         <button
           type="button"
           onClick={onToggle}
           title="Mở rộng Cây minh chứng"
           aria-label="Mở rộng Cây minh chứng"
-          className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#2563EB] hover:bg-[#EAF1FF] transition-colors"
+          className="p-1.5 rounded-lg text-[var(--qems-text-muted)] hover:text-[var(--qems-accent)] hover:bg-[var(--qems-accent-soft)] transition-colors"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
         <span
-          className="mt-4 text-[11px] font-semibold tracking-wider text-[#6B7280] uppercase select-none"
+          className="mt-4 text-[11px] font-semibold tracking-wider text-[var(--qems-text-muted)] uppercase select-none"
           style={{ writingMode: "vertical-rl" }}
         >
           Cây minh chứng
@@ -364,14 +388,19 @@ export default function EvidenceTree({
   const useVirtual = flatNodes.length > VIRTUALIZE_THRESHOLD;
 
   return (
-    <aside className="w-[260px] shrink-0 bg-white border-r border-[#E5E9F0] flex flex-col min-h-0 relative">
+    <aside
+      className={`${
+        inDrawer ? "w-[280px] h-full" : "w-[260px]"
+      } shrink-0 bg-[var(--qems-bg-surface)] border-r border-[var(--qems-border)] flex flex-col min-h-0 relative`}
+    >
       {/* Header cố định khi cuộn */}
-      <div className="sticky top-0 z-10 bg-white border-b border-[#E5E9F0] px-3 pt-3 pb-2.5 space-y-2.5">
+      <div className="sticky top-0 z-10 bg-[var(--qems-bg-surface)] border-b border-[var(--qems-border)] px-3 pt-3 pb-2.5 space-y-2.5">
         <TreeToolbar
           totalCount={totalEvidenceCount}
           onExpandAll={handleExpandAll}
           onCollapseAll={collapseAll}
-          onToggleCollapse={onToggle}
+          onToggleCollapse={inDrawer ? onCloseDrawer : onToggle}
+          isDrawer={inDrawer}
         />
         <TreeSearch
           searchInputRef={searchInputRef}
@@ -396,7 +425,7 @@ export default function EvidenceTree({
         {loading ? (
           <SkeletonRows rows={8} compact />
         ) : error ? (
-          <ErrorState message={error} onRetry={loadTree} />
+          <ErrorState message={error} onRetry={() => loadTree()} />
         ) : flatNodes.length === 0 ? (
           <EmptyState
             title="Không tìm thấy"
@@ -455,20 +484,20 @@ export default function EvidenceTree({
       {tooltip && (
         <div
           style={{ top: tooltip.top, left: tooltip.left }}
-          className="fixed z-50 w-72 pointer-events-none bg-white border border-[#E5E9F0] rounded-xl shadow-lg p-3 space-y-1.5"
+          className="fixed z-50 w-72 pointer-events-none bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-xl shadow-lg p-3 space-y-1.5"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-xs font-bold text-[#2563EB]">
+            <span className="font-mono text-xs font-bold text-[var(--qems-accent)]">
               {tooltip.node.code}
             </span>
             <StatusDot status={tooltip.node.status} showLabel />
           </div>
-          <p className="text-xs font-medium text-[#1F2937] leading-snug">
+          <p className="text-xs font-medium text-[var(--qems-text-primary)] leading-snug">
             {tooltip.node.title}
           </p>
-          <p className="text-[11px] text-[#6B7280]">
+          <p className="text-[11px] text-[var(--qems-text-muted)]">
             Phụ trách:{" "}
-            <span className="font-medium text-[#374151]">
+            <span className="font-medium text-[var(--qems-text-secondary)]">
               {tooltip.node.assignee_name}
             </span>
           </p>

@@ -5,7 +5,7 @@ import { useQemsStore } from "../../store/useQemsStore";
 import { useSelectionStore } from "../../store/useSelectionStore";
 
 const selectClass =
-  "h-8 max-w-[185px] truncate rounded-lg border border-[#E5E9F0] bg-[#F5F7FA] px-2.5 text-xs font-medium text-[#1F2937] hover:border-[#CBD5E1] focus:border-[#2563EB] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15 transition-colors cursor-pointer";
+  "h-8 max-w-[175px] truncate rounded-lg border border-[var(--qems-border)] bg-[var(--qems-bg-subtle)] px-2.5 text-xs font-medium text-[var(--qems-text-primary)] hover:border-[var(--qems-border-strong)] focus:border-[var(--qems-accent)] focus:bg-[var(--qems-bg-surface)] focus:outline-none focus:ring-2 focus:ring-[var(--qems-accent)]/15 transition-colors cursor-pointer";
 
 export default function ContextBreadcrumb() {
   const educationLevelId = useContextStore((s) => s.educationLevelId);
@@ -61,7 +61,7 @@ export default function ContextBreadcrumb() {
         ))}
       </select>
 
-      <span className="text-[#9CA3AF] text-xs select-none" aria-hidden="true">
+      <span className="text-[var(--qems-text-faint)] text-xs select-none" aria-hidden="true">
         /
       </span>
 
@@ -79,7 +79,7 @@ export default function ContextBreadcrumb() {
         ))}
       </select>
 
-      <span className="text-[#9CA3AF] text-xs select-none" aria-hidden="true">
+      <span className="text-[var(--qems-text-faint)] text-xs select-none" aria-hidden="true">
         /
       </span>
 
@@ -97,7 +97,7 @@ export default function ContextBreadcrumb() {
         ))}
       </select>
 
-      <span className="text-[#9CA3AF] text-xs select-none" aria-hidden="true">
+      <span className="text-[var(--qems-text-faint)] text-xs select-none" aria-hidden="true">
         /
       </span>
 
@@ -106,7 +106,7 @@ export default function ContextBreadcrumb() {
         title="Bộ tiêu chuẩn"
         value={standardSetId}
         onChange={handleCascade(setStandardSet)}
-        className={`${selectClass} max-w-[230px]`}
+        className={`${selectClass} max-w-[215px]`}
       >
         {standardSets.map((set) => (
           <option key={set.id} value={set.id}>

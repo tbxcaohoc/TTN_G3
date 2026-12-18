@@ -281,6 +281,38 @@ paths:
         "200": { description: Đã chuyển REJECTED }
         "400": { description: Thiếu lý do từ chối }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /api/nd30/institution-profile/:
+    get:
+      summary: Lấy hồ sơ cơ quan ban hành văn bản (chỉ đọc từ Phân hệ A / cấu hình)
+      parameters:
+        - in: query
+          name: program_id
+          schema: { type: string }
+      responses:
+        "200": { description: Thông tin cơ quan, danh sách người ký, đơn vị soạn, nơi nhận mặc định }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Không tìm thấy hồ sơ cơ quan }
+  /api/nd30/next-number/:
+    get:
+      summary: Gợi ý số và ký hiệu văn bản tiếp theo (không ghi CSDL)
+      parameters:
+        - in: query
+          name: doc_type
+          required: true
+          schema: { type: string, enum: [QD, CV, TB, KH, BC, BB, TTR, HD] }
+        - in: query
+          name: year
+          schema: { type: integer, example: 2026 }
+        - in: query
+          name: program_id
+          schema: { type: string }
+        - in: query
+          name: don_vi_soan
+          schema: { type: string }
+      responses:
+        "200": { description: Số văn bản gợi ý tiếp theo và ký hiệu NĐ 30/2020 }
+        "400": { description: Thiếu hoặc sai doc_type / year }
+        "403": { $ref: "#/components/responses/Forbidden" }
 components:
   securitySchemes:
     bearerAuth:

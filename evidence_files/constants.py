@@ -29,6 +29,7 @@ class EvidenceVersionSource(models.TextChoices):
     EDITOR = "EDITOR", "Biên tập OnlyOffice"
     UPLOAD = "UPLOAD", "Tải lên tập tin ngoài"
     RESTORE = "RESTORE", "Khôi phục phiên bản cũ"
+    AUTOFIX = "AUTOFIX", "Tự sửa thể thức NĐ 30/2020"
 
 
 class DocumentTemplateStatus(models.TextChoices):
@@ -70,6 +71,8 @@ class AuditAction(models.TextChoices):
     APPROVAL_APPROVE = "APPROVAL_APPROVE", "Phê duyệt phiên bản minh chứng"
     APPROVAL_REJECT = "APPROVAL_REJECT", "Từ chối phiên bản minh chứng"
     APPROVAL_REPLACE = "APPROVAL_REPLACE", "Thay thế phiên bản minh chứng"
+    FORMAT_CHECK = "FORMAT_CHECK", "Kiểm tra thể thức NĐ 30/2020"
+    AUTOFIX_FORMAT = "AUTOFIX_FORMAT", "Tự sửa lỗi thể thức NĐ 30/2020"
 
 
 class ApprovalAction(models.TextChoices):

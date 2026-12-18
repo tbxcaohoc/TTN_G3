@@ -5,23 +5,23 @@ import { useQemsStore } from "../../store/useQemsStore";
 const TONE = {
   success: {
     icon: CheckCircle2,
-    wrap: "border-[#BBF7D0] bg-white text-[#1F2937]",
-    iconColor: "text-[#16A34A]",
+    wrap: "border-[#BBF7D0] dark:border-emerald-800 bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)]",
+    iconColor: "text-[var(--qems-success)]",
   },
   warning: {
     icon: AlertTriangle,
-    wrap: "border-[#FDE68A] bg-white text-[#1F2937]",
-    iconColor: "text-[#D97706]",
+    wrap: "border-[#FDE68A] dark:border-amber-800 bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)]",
+    iconColor: "text-[var(--qems-warning)]",
   },
   error: {
     icon: XCircle,
-    wrap: "border-[#FECACA] bg-white text-[#1F2937]",
-    iconColor: "text-[#DC2626]",
+    wrap: "border-[#FECACA] dark:border-red-800 bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)]",
+    iconColor: "text-[var(--qems-danger)]",
   },
   info: {
     icon: Info,
-    wrap: "border-[#BFDBFE] bg-white text-[#1F2937]",
-    iconColor: "text-[#2563EB]",
+    wrap: "border-[var(--qems-accent-border)] bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)]",
+    iconColor: "text-[var(--qems-accent)]",
   },
 };
 
@@ -48,17 +48,17 @@ export default function ToastContainer() {
             <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${cfg.iconColor}`} />
             <div className="min-w-0 flex-1">
               {toast.title && (
-                <p className="text-xs font-semibold text-[#1F2937]">{toast.title}</p>
+                <p className="text-xs font-semibold text-[var(--qems-text-primary)]">{toast.title}</p>
               )}
               {toast.message && (
-                <p className="text-xs text-[#6B7280] mt-0.5 leading-relaxed">{toast.message}</p>
+                <p className="text-xs text-[var(--qems-text-muted)] mt-0.5 leading-relaxed">{toast.message}</p>
               )}
             </div>
             <button
               type="button"
               onClick={() => dismissToast(toast.id)}
               aria-label="Đóng thông báo"
-              className="p-0.5 text-[#6B7280] hover:text-[#1F2937] rounded"
+              className="p-0.5 text-[var(--qems-text-muted)] hover:text-[var(--qems-text-primary)] rounded"
             >
               <X className="w-3.5 h-3.5" />
             </button>

@@ -11,7 +11,7 @@ export const SOAN_THAO_TABS = [
 export default function Tabs({ activeTab, onChange, versionCount = 0 }) {
   return (
     <div
-      className="border-b border-[#E5E9F0] flex items-center gap-1 overflow-x-auto"
+      className="border-b border-[var(--qems-border)] flex items-center gap-1 overflow-x-auto"
       role="tablist"
       aria-label="Các chức năng soạn thảo minh chứng"
     >
@@ -27,14 +27,14 @@ export default function Tabs({ activeTab, onChange, versionCount = 0 }) {
             onClick={() => onChange(tab.id)}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors ${
               isActive
-                ? "border-[#2563EB] text-[#2563EB]"
-                : "border-transparent text-[#6B7280] hover:text-[#1F2937]"
+                ? "border-[var(--qems-accent)] text-[var(--qems-accent)]"
+                : "border-transparent text-[var(--qems-text-muted)] hover:text-[var(--qems-text-primary)]"
             }`}
           >
             <Icon className="w-3.5 h-3.5" />
             <span>{tab.label}</span>
             {tab.id === "history" && (
-              <span className="font-mono text-[11px] px-1.5 py-0.2 rounded bg-[#F5F7FA] border border-[#E5E9F0] text-[#6B7280]">
+              <span className="font-mono text-[11px] px-1.5 py-0.2 rounded bg-[var(--qems-bg-subtle)] border border-[var(--qems-border)] text-[var(--qems-text-muted)]">
                 {versionCount}
               </span>
             )}

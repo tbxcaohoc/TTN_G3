@@ -1,12 +1,14 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  downloadEvidenceVersion,
   fetchEvidenceById,
+  isRequestCanceled,
   replaceEvidence,
   submitForApproval,
 } from "../api/evidenceService";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/common/ListStates";
-import PreviewDrawer, { triggerBlobDownload } from "../components/common/PreviewDrawer";
+import PreviewDrawer from "../components/common/PreviewDrawer";
 import CreateFromTemplate from "../components/SoanThao/CreateFromTemplate";
 import EvidenceEditor from "../components/SoanThao/EvidenceEditor";
 import EvidenceHeader from "../components/SoanThao/EvidenceHeader";
@@ -31,6 +33,9 @@ export default function SoanThaoDichPage() {
   const bumpDataVersion = useQemsStore((s) => s.bumpDataVersion);
   const addToast = useQemsStore((s) => s.addToast);
   const openConfirm = useQemsStore((s) => s.openConfirm);
+  const editorFullscreen = useQemsStore((s) => s.editorFullscreen);
+  const setEditorFullscreen = useQemsStore((s) => s.setEditorFullscreen);
+  const toggleEditorFullscreen = useQemsStore((s) => s.toggleEditorFullscreen);
 
   const [evidence, setEvidence] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -44,40 +49,104 @@ export default function SoanThaoDichPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const loadEvidence = useCallback(async () => {
-    if (!selectedEvidenceId) {
-      setEvidence(null);
-      setLoading(false);
+  const activeControllerRef = useRef(null);
+
+  const loadEvidence = useCallback(
+    async (externalSignal) => {
+      let localController = null;
+      if (!externalSignal) {
+        activeControllerRef.current?.abort();
+        localController = new AbortController();
+        activeControllerRef.current = localController;
+      }
+      const signal = externalSignal || localController?.signal;
+
+      if (!selectedEvidenceId) {
+        setEvidence(null);
+        setLoading(false);
+        setError("");
+        return;
+      }
+      setLoading(true);
       setError("");
-      return;
-    }
-    setLoading(true);
-    setError("");
-    try {
-      const data = await fetchEvidenceById(selectedEvidenceId);
-      setEvidence(data);
-    } catch (err) {
-      setError(err?.message || "Không thể tải thông tin minh chứng.");
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedEvidenceId]);
+      try {
+        const data = await fetchEvidenceById(selectedEvidenceId, { signal });
+        if (signal?.aborted) return;
+        setEvidence(data);
+      } catch (err) {
+        if (isRequestCanceled(err)) return;
+        setError(err?.message || "Không thể tải thông tin minh chứng.");
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [selectedEvidenceId]
+  );
 
   useEffect(() => {
-    loadEvidence();
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+    loadEvidence(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [loadEvidence, dataVersion]);
 
-  const handleDownload = (version, format = "docx") => {
+  useEffect(() => {
+    if (activeTab !== "editor" && editorFullscreen) {
+      setEditorFullscreen(false);
+    }
+  }, [activeTab, editorFullscreen, setEditorFullscreen]);
+
+  useEffect(() => {
+    return () => setEditorFullscreen(false);
+  }, [setEditorFullscreen]);
+
+  useEffect(() => {
+    if (activeTab !== "editor") return undefined;
+    const handleF11 = (e) => {
+      if (e.key === "F11") {
+        e.preventDefault();
+        toggleEditorFullscreen();
+      }
+    };
+    window.addEventListener("keydown", handleF11);
+    return () => window.removeEventListener("keydown", handleF11);
+  }, [activeTab, toggleEditorFullscreen]);
+
+  const handleDownload = async (version, format = "docx") => {
     if (!evidence || !version) return;
     const ext = format === "pdf" ? "pdf" : "docx";
     const fileName = `${evidence.code}_v${version.versionNo}.${ext}`;
-    const body = `${version.contentPreview || evidence.title}\n\n---\nMã MC: ${evidence.code}\nPhiên bản: v${version.versionNo} (${(version.languageCode || "vi").toUpperCase()})\nSHA-256: ${version.sha256}`;
-    triggerBlobDownload(fileName, body);
-    addToast({
-      type: "success",
-      title: "Đã tải tệp xuống",
-      message: `Tập tin ${fileName} đã được lưu về máy.`,
-    });
+    try {
+      await downloadEvidenceVersion({
+        versionId: version.id,
+        format: ext,
+        fileName,
+        evidenceId: evidence.id,
+        evidenceCode: evidence.code,
+        versionNo: version.versionNo,
+        contentPreview: version.contentPreview,
+        sha256: version.sha256,
+        title: evidence.title,
+        languageCode: version.languageCode,
+        actorName: currentRole.userName,
+      });
+      addToast({
+        type: "success",
+        title: "Đã tải tệp xuống",
+        message: `Tập tin ${fileName} đã được lưu về máy.`,
+      });
+    } catch (err) {
+      if (isRequestCanceled(err)) return;
+      addToast({
+        type: "error",
+        title: "Tải tệp thất bại",
+        message: err?.message || "Không thể tải xuống tập tin.",
+      });
+    }
   };
 
   const handleSubmitForApproval = async (version) => {
@@ -116,6 +185,7 @@ export default function SoanThaoDichPage() {
       onConfirm: async (reason) => {
         await replaceEvidence({
           evidenceId: evidence.id,
+          oldVersionId: evidence.currentVersionId,
           newVersionId: version.id,
           reason,
           actorName: currentRole.userName,
@@ -144,7 +214,7 @@ export default function SoanThaoDichPage() {
   }
 
   if (error) {
-    return <ErrorState message={error} onRetry={loadEvidence} />;
+    return <ErrorState message={error} onRetry={() => loadEvidence()} />;
   }
 
   if (!evidence) {
@@ -160,15 +230,17 @@ export default function SoanThaoDichPage() {
     <div className="flex flex-1 min-h-0 gap-4">
       {/* Vùng nội dung chính của Soạn thảo & Dịch */}
       <div className="flex-1 min-w-0 flex flex-col space-y-4">
-        <EvidenceHeader
-          evidence={evidence}
-          metaDrawerOpen={metaDrawerOpen}
-          onToggleMetaDrawer={() => setMetaDrawerOpen((v) => !v)}
-          onSubmitForApproval={handleSubmitForApproval}
-          onReplaceEvidence={handleReplaceEvidence}
-          onDownload={handleDownload}
-          onPreviewLatest={(ver) => setPreviewVersion(ver)}
-        />
+        {!editorFullscreen && (
+          <EvidenceHeader
+            evidence={evidence}
+            metaDrawerOpen={metaDrawerOpen}
+            onToggleMetaDrawer={() => setMetaDrawerOpen((v) => !v)}
+            onSubmitForApproval={handleSubmitForApproval}
+            onReplaceEvidence={handleReplaceEvidence}
+            onDownload={handleDownload}
+            onPreviewLatest={(ver) => setPreviewVersion(ver)}
+          />
+        )}
 
         <Tabs
           activeTab={activeTab}

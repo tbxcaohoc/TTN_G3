@@ -23,6 +23,10 @@ from evidence_files.controllers.evidence_controller import (
     EvidenceVersionsController,
 )
 from evidence_files.controllers.generate_controller import GenerateEvidenceController
+from evidence_files.controllers.institution_controller import (
+    InstitutionProfileController,
+    NextNumberController,
+)
 from evidence_files.controllers.onlyoffice_controller import (
     OnlyOfficeCallbackController,
     OnlyOfficeEditorConfigController,
@@ -131,6 +135,16 @@ urlpatterns = [
         "onlyoffice/callback/<uuid:version_id>/",
         OnlyOfficeCallbackController.as_view(),
         name="onlyoffice-callback",
+    ),
+    path(
+        "api/nd30/institution-profile/",
+        InstitutionProfileController.as_view(),
+        name="nd30-institution-profile",
+    ),
+    path(
+        "api/nd30/next-number/",
+        NextNumberController.as_view(),
+        name="nd30-next-number",
     ),
     path("versions/create-from-template/", CreateFromTemplateController.as_view(), name="create-from-template"),
     path("versions/upload/", UploadExternalFileController.as_view(), name="upload-external"),
