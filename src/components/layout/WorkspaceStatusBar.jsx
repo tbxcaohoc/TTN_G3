@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { useQemsStore } from "../../store/useQemsStore";
 
 const APP_VERSION = "v7.2.0";
+const IS_STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === "1";
 
 function formatSyncTime(iso) {
   if (!iso) return "—";
@@ -22,11 +23,16 @@ export default function WorkspaceStatusBar() {
   const markSynced = useQemsStore((s) => s.markSynced);
 
   const [connected, setConnected] = useState(() =>
-    typeof navigator !== "undefined" ? navigator.onLine : true
+    IS_STATIC_DEMO ? true : typeof navigator !== "undefined" ? navigator.onLine : true
   );
   const [checking, setChecking] = useState(false);
 
   const checkHealth = useCallback(async () => {
+    if (IS_STATIC_DEMO) {
+      setConnected(true);
+      markSynced();
+      return;
+    }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setConnected(false);
       return;
