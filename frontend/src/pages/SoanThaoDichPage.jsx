@@ -10,7 +10,7 @@ const TABS = [
 ];
 
 /**
- * Tầng V — Màn hình "Soạn thảo & Dịch" QEMS gồm 3 tab:
+ * Tầng V — Màn hình "Soạn thảo" QEMS gồm 3 tab:
  * 1. Tạo từ mẫu (chọn requirement, điền context, sinh DOCX+PDF, link tải)
  * 2. Biên tập (nhúng OnlyOffice cho version đang chọn + nút "Lưu phiên bản mới")
  * 3. Lịch sử phiên bản (bảng version_no, language_code, created_at, status, Xem/Tải)

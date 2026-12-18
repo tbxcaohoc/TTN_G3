@@ -21,14 +21,22 @@ export default function ConfirmModal() {
 
   const handleConfirm = async (e) => {
     e.preventDefault();
-    if (dialog.requireReason && !inputVal.trim()) {
+    const trimmed = inputVal.trim();
+    const minLen = Number(dialog.minReasonLength || 0);
+    if (dialog.requireReason && !trimmed) {
       setInputError(dialog.reasonError || "Vui lòng nhập lý do bắt buộc.");
+      return;
+    }
+    if (dialog.requireReason && minLen > 0 && trimmed.length < minLen) {
+      setInputError(
+        dialog.reasonMinError || `Lý do phải có ít nhất ${minLen} ký tự (hiện tại ${trimmed.length} ký tự).`
+      );
       return;
     }
     setSubmitting(true);
     try {
       if (typeof dialog.onConfirm === "function") {
-        await dialog.onConfirm(inputVal.trim());
+        await dialog.onConfirm(trimmed);
       }
       closeConfirm();
     } finally {

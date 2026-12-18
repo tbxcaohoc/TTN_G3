@@ -28,7 +28,8 @@ class SubmitApprovalController(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request: Request, version_id: UUID) -> Response:
-        comment = request.data.get("comment") if isinstance(request.data, dict) else None
+        data = request.data if isinstance(request.data, dict) else {}
+        comment = data.get("comment") if data.get("comment") is not None else data.get("reason")
         try:
             result = submit_for_approval(
                 version_id=version_id,
@@ -46,6 +47,7 @@ class SubmitApprovalController(APIView):
             detail = exc.messages[0] if getattr(exc, "messages", None) else str(exc)
             return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
 
+        gate_info = (result.approval_event.new_values or {}).get("submit_gate")
         return Response(
             {
                 "approval_event_id": str(result.approval_event.id),
@@ -53,6 +55,8 @@ class SubmitApprovalController(APIView):
                 "version_id": str(result.version.id),
                 "version_no": result.version.version_no,
                 "status": result.version.status,
+                "format_score": result.version.format_score,
+                "submit_gate": gate_info,
             },
             status=status.HTTP_201_CREATED,
         )

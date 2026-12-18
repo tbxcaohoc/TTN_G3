@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { GitCompare, X } from "lucide-react";
 import StatusBadge from "../common/StatusBadge";
+import FormatScoreBadge from "./FormatScoreBadge";
 
 function formatBytes(bytes) {
   if (!bytes) return "0 B";
@@ -31,6 +32,15 @@ export default function CompareDrawer({ open, evidenceCode, comparison, onClose 
   if (!open || !comparison) return null;
 
   const { older, newer, leftRows, rightRows } = comparison;
+  const scoreDiff =
+    comparison.scoreDiff !== null && comparison.scoreDiff !== undefined
+      ? Number(comparison.scoreDiff)
+      : older?.formatScore !== null &&
+        older?.formatScore !== undefined &&
+        newer?.formatScore !== null &&
+        newer?.formatScore !== undefined
+      ? Number(newer.formatScore) - Number(older.formatScore)
+      : null;
 
   return (
     <div
@@ -115,6 +125,30 @@ export default function CompareDrawer({ open, evidenceCode, comparison, onClose 
                   </td>
                   <td className="py-2 px-3 font-mono text-[11px] text-[var(--qems-text-secondary)]">
                     {newer.sha256?.slice(0, 20)}…
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3 text-[var(--qems-text-muted)]">Thể thức NĐ 30</td>
+                  <td className="py-2 px-3">
+                    <FormatScoreBadge version={older} compact />
+                  </td>
+                  <td className="py-2 px-3">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <FormatScoreBadge version={newer} compact />
+                      {scoreDiff !== null && (
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-semibold tabular-nums ${
+                            scoreDiff > 0
+                              ? "bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]"
+                              : scoreDiff < 0
+                              ? "bg-[#FEE2E2] text-[#B91C1C] border-[#FECACA]"
+                              : "bg-[var(--qems-bg-subtle)] text-[var(--qems-text-secondary)] border-[var(--qems-border)]"
+                          }`}
+                        >
+                          Chênh lệch điểm: {scoreDiff > 0 ? `+${scoreDiff}` : scoreDiff} điểm
+                        </span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               </tbody>

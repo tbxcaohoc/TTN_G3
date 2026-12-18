@@ -14,7 +14,7 @@ export default function PlaceholderWorkspace({ title }) {
       <p className="text-sm text-[#6B7280] mt-1.5 max-w-md">
         Phân hệ <strong className="text-[#1F2937]">{title}</strong> hiện{" "}
         <span className="font-semibold text-[#2563EB]">Đang phát triển</span>. Bạn có thể
-        tiếp tục sử dụng phân hệ Soạn thảo &amp; Dịch hoặc Phê duyệt &amp; Log ngay bên dưới.
+        tiếp tục sử dụng phân hệ Soạn thảo hoặc Phê duyệt &amp; Log ngay bên dưới.
       </p>
       <button
         type="button"
@@ -22,7 +22,7 @@ export default function PlaceholderWorkspace({ title }) {
         className="mt-5 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#2563EB] rounded-lg hover:bg-[#1D4ED8] transition-colors"
       >
         <FileEdit className="w-3.5 h-3.5" />
-        Mở Soạn thảo &amp; Dịch
+        Mở Soạn thảo
       </button>
     </div>
   );

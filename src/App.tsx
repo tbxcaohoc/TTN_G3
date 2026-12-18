@@ -2,6 +2,7 @@ import React from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import AppShell from "./layouts/AppShell";
 import ForbiddenPage from "./pages/ForbiddenPage";
+import Nd30RulesPage from "./pages/Nd30RulesPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import PheDuyetLogPage from "./pages/PheDuyetLogPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
@@ -30,6 +31,14 @@ export default function App() {
           <Route path="/ma-tran-doi-sanh" element={<PlaceholderPage title="Ma trận đối sánh" />} />
           <Route path="/kho-vat-ly" element={<PlaceholderPage title="Kho vật lý" />} />
           <Route path="/nganh-bo-chuan" element={<PlaceholderPage title="Ngành & Bộ chuẩn" />} />
+          <Route
+            path="/quy-tac-the-thuc"
+            element={
+              <RequireAdmin>
+                <Nd30RulesPage />
+              </RequireAdmin>
+            }
+          />
           <Route
             path="/phan-quyen"
             element={

@@ -18,10 +18,13 @@ import {
 } from "lucide-react";
 import {
   abortEditSession,
+  evaluateSubmitGateForVersion,
   fetchEvidenceById,
+  fetchNd30RulesConfig,
   fetchTemplates,
   generateFromTemplate,
   openEditSession,
+  recheckVersionFormat,
   replaceEvidence,
   restoreVersion,
   saveEditorVersion,
@@ -31,6 +34,8 @@ import {
 import PreviewDrawer, { triggerBlobDownload } from "../components/common/PreviewDrawer";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/common/ListStates";
 import StatusBadge from "../components/common/StatusBadge";
+import FormatReportDrawer from "../components/SoanThao/FormatReportDrawer";
+import FormatScoreBadge from "../components/SoanThao/FormatScoreBadge";
 import { CONTEXT_DATA } from "../mock/context";
 import { useAuthStore } from "../store/useAuthStore";
 import { useContextStore } from "../store/useContextStore";
@@ -105,8 +110,27 @@ export default function SoanThaoDichWorkspace() {
   const [uploadNote, setUploadNote] = useState("");
   const [uploading, setUploading] = useState(false);
 
-  // Preview drawer
+  // Preview & report drawers
   const [previewVersion, setPreviewVersion] = useState(null);
+  const [reportVersion, setReportVersion] = useState(null);
+  const [recheckingId, setRecheckingId] = useState(null);
+  const [activeRuleSetVersion, setActiveRuleSetVersion] = useState("ND30-2020.1");
+  const [submitGateCfg, setSubmitGateCfg] = useState({
+    mode: "warn",
+    min_score: 75,
+    min_reason_length: 10,
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchNd30RulesConfig({ signal: controller.signal })
+      .then((cfg) => {
+        if (cfg?.layout?.submit_gate) setSubmitGateCfg(cfg.layout.submit_gate);
+        if (cfg?.rule_set_version) setActiveRuleSetVersion(cfg.rule_set_version);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   const currentProgramName = useMemo(() => {
     const found = CONTEXT_DATA.programs.find((p) => p.id === programId);
@@ -376,19 +400,19 @@ export default function SoanThaoDichWorkspace() {
     });
   };
 
-  const handleSubmitForApproval = async () => {
-    if (!evidence || !evidence.versions[0]) return;
+  const executeSubmit = async (version, comment = "") => {
     try {
       await submitForApproval({
         evidenceId: evidence.id,
-        versionId: evidence.versions[0].id,
+        versionId: version.id,
+        comment: comment || undefined,
         actorName: currentRole.userName,
       });
       bumpDataVersion();
       addToast({
         type: "success",
         title: "Đã gửi phê duyệt",
-        message: `Hồ sơ ${evidence.code} (v${evidence.versions[0].versionNo}) đã chuyển sang Chờ duyệt.`,
+        message: `Hồ sơ ${evidence.code} (v${version.versionNo}) đã chuyển sang Chờ duyệt.`,
       });
     } catch (err) {
       addToast({
@@ -396,6 +420,63 @@ export default function SoanThaoDichWorkspace() {
         title: "Không thể gửi duyệt",
         message: err?.message || "Vui lòng kiểm tra trạng thái phiên bản.",
       });
+    }
+  };
+
+  const handleSubmitForApproval = async () => {
+    const targetVer = evidence?.versions?.[0];
+    if (!evidence || !targetVer) return;
+    const gate = evaluateSubmitGateForVersion(targetVer, submitGateCfg);
+    if (gate.blocked) {
+      addToast({
+        type: "error",
+        title: "Bị chặn gửi duyệt theo quy tắc NĐ 30",
+        message: `Phiên bản v${targetVer.versionNo} còn ${gate.errorCount} lỗi mức 'error'.`,
+      });
+      return;
+    }
+    if (gate.triggered) {
+      const minLen = gate.minReasonLength || 10;
+      openConfirm({
+        title: `Cảnh báo thể thức trước khi gửi duyệt ${evidence.code}?`,
+        description: `Phiên bản v${targetVer.versionNo} chưa đạt ngưỡng (${gate.score ?? "—"}/${gate.minScore}) hoặc còn ${gate.errorCount} lỗi 'error'. Nhập lý do (tối thiểu ${minLen} ký tự) để xác nhận gửi duyệt.`,
+        confirmLabel: "Xác nhận gửi duyệt",
+        tone: "danger",
+        requireReason: true,
+        minReasonLength: minLen,
+        reasonLabel: `Lý do vẫn gửi duyệt (tối thiểu ${minLen} ký tự)`,
+        onConfirm: async (reason) => {
+          await executeSubmit(targetVer, reason);
+        },
+      });
+      return;
+    }
+    await executeSubmit(targetVer);
+  };
+
+  const handleRecheckFormat = async (ver) => {
+    if (!ver) return;
+    setRecheckingId(ver.id);
+    try {
+      const res = await recheckVersionFormat({
+        evidenceId: evidence.id,
+        versionId: ver.id,
+        actorName: currentRole.userName,
+      });
+      bumpDataVersion();
+      addToast({
+        type: "success",
+        title: "Đã soát lại thể thức",
+        message: `Đạt ${res.total_score}/100 (Loại ${res.grade}).`,
+      });
+    } catch (err) {
+      addToast({
+        type: "error",
+        title: "Soát lại thất bại",
+        message: err?.message || "Không thể soát lại thể thức.",
+      });
+    } finally {
+      setRecheckingId(null);
     }
   };
 
@@ -440,6 +521,7 @@ export default function SoanThaoDichWorkspace() {
               {evidence.code}
             </span>
             <StatusBadge status={evidence.status} />
+            {latestVersion && <FormatScoreBadge version={latestVersion} />}
             <span className="text-xs text-[#6B7280]">
               Tiêu chí <strong className="text-[#1F2937]">{evidence.criterionCode}</strong> ·{" "}
               {evidence.requirementCode}
@@ -947,6 +1029,7 @@ export default function SoanThaoDichWorkspace() {
                     <th className="py-2.5 px-3">Người tạo</th>
                     <th className="py-2.5 px-3">Thời điểm</th>
                     <th className="py-2.5 px-3">Trạng thái</th>
+                    <th className="py-2.5 px-3">Thể thức</th>
                     <th className="py-2.5 px-3 text-right">Thao tác</th>
                   </tr>
                 </thead>
@@ -984,6 +1067,18 @@ export default function SoanThaoDichWorkspace() {
                         </td>
                         <td className="py-3 px-3">
                           <StatusBadge status={ver.status} />
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <FormatScoreBadge version={ver} compact />
+                            <button
+                              type="button"
+                              onClick={() => setReportVersion(ver)}
+                              className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#EAF1FF] text-[#2563EB]"
+                            >
+                              Xem báo cáo
+                            </button>
+                          </div>
                         </td>
                         <td className="py-3 px-3">
                           <div className="flex items-center justify-end gap-1">
@@ -1045,6 +1140,16 @@ export default function SoanThaoDichWorkspace() {
         version={previewVersion}
         onClose={() => setPreviewVersion(null)}
         onDownload={handleDownloadVersion}
+      />
+
+      <FormatReportDrawer
+        open={Boolean(reportVersion)}
+        evidenceCode={evidence.code}
+        version={reportVersion}
+        activeRuleSetVersion={activeRuleSetVersion}
+        rechecking={Boolean(reportVersion && recheckingId === reportVersion.id)}
+        onRecheck={handleRecheckFormat}
+        onClose={() => setReportVersion(null)}
       />
     </div>
   );

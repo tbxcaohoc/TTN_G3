@@ -107,6 +107,13 @@ class EvidenceVersionsController(APIView):
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
 
         from evidence_files.models import EvidenceCurrentVersion
+        from evidence_files.nd30.loader import load_rules
+
+        current_rule_set_version = None
+        try:
+            current_rule_set_version = load_rules().rule_set_version
+        except Exception:
+            current_rule_set_version = None
 
         current_ids = set(
             EvidenceCurrentVersion.objects.filter(evidence_id=evidence_id).values_list(
@@ -125,6 +132,7 @@ class EvidenceVersionsController(APIView):
                 reverse("evidence_files:version-preview", kwargs={"version_id": ver.id})
             )
             primary_file = ver.pdf_file or ver.docx_file
+            report_json = ver.format_check_json if isinstance(ver.format_check_json, dict) else None
             duplicates = [
                 {
                     "id": str(dup.id),
@@ -154,6 +162,11 @@ class EvidenceVersionsController(APIView):
                     "original_name": primary_file.original_filename if primary_file else "",
                     "size_bytes": primary_file.size_bytes if primary_file else 0,
                     "file_sha256": ver.file_sha256,
+                    "format_score": ver.format_score,
+                    "format_grade": report_json.get("grade") if report_json else None,
+                    "rule_set_version": report_json.get("rule_set_version") if report_json else None,
+                    "current_rule_set_version": current_rule_set_version,
+                    "format_check_json": report_json,
                     "docx_download_url": docx_url,
                     "pdf_download_url": pdf_url,
                     "download_url": pdf_url or docx_url,

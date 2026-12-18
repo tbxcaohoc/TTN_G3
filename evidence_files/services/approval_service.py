@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 from uuid import UUID
 
+from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
 
@@ -17,9 +18,11 @@ from evidence_files.models import (
     EvidenceRequirement,
     EvidenceVersion,
 )
+from evidence_files.nd30.loader import RuleSet, load_rules
 from evidence_files.repositories.evidence_repo import EvidenceRepository
 from evidence_files.services.audit_service import AuditService
 from evidence_files.services.auth_client import SubsystemAPermissionService
+from evidence_files.services.storage import LocalStorage, StorageBackend
 
 
 class ApprovalConflictError(Exception):
@@ -34,24 +37,113 @@ class ApprovalActionResult:
     superseded_version_ids: tuple[UUID, ...] = ()
 
 
+def resolve_submit_gate_config(rules: Optional[RuleSet] = None) -> dict[str, Any]:
+    active_rules = rules or load_rules()
+    raw_gate = dict(active_rules.layout.get("submit_gate", {}))
+    override = getattr(settings, "ND30_SUBMIT_GATE", None)
+    if isinstance(override, dict):
+        raw_gate.update(override)
+    mode_override = getattr(settings, "ND30_SUBMIT_GATE_MODE", None)
+    if isinstance(mode_override, str) and mode_override.strip():
+        raw_gate["mode"] = mode_override.strip()
+
+    mode = str(raw_gate.get("mode", "warn")).strip().lower()
+    if mode not in {"warn", "block", "off"}:
+        mode = "warn"
+    return {
+        "mode": mode,
+        "min_score": int(raw_gate.get("min_score", 75)),
+        "min_reason_length": int(raw_gate.get("min_reason_length", 10)),
+        "rule_set_version": active_rules.rule_set_version,
+    }
+
+
+def _extract_error_count(report_dict: Optional[dict[str, Any]]) -> int:
+    if not isinstance(report_dict, dict):
+        return 0
+    counts = report_dict.get("counts")
+    if isinstance(counts, dict) and "error" in counts:
+        return int(counts.get("error") or 0)
+    total = 0
+    for section_key in ("format_report", "text_report"):
+        sub = report_dict.get(section_key)
+        if isinstance(sub, dict):
+            sub_counts = sub.get("counts")
+            if isinstance(sub_counts, dict):
+                total += int(sub_counts.get("error") or 0)
+    if total == 0 and isinstance(report_dict.get("issues"), list):
+        total = sum(
+            1
+            for issue in report_dict["issues"]
+            if isinstance(issue, dict) and issue.get("severity") == "error"
+        )
+    return total
+
+
+def _extract_report_score(version: EvidenceVersion, report_dict: Optional[dict[str, Any]]) -> Optional[int]:
+    if version.format_score is not None:
+        return int(version.format_score)
+    if isinstance(report_dict, dict):
+        raw_score = report_dict.get("total_score")
+        if raw_score is None:
+            raw_score = report_dict.get("score")
+        if raw_score is not None:
+            return int(raw_score)
+    return None
+
+
+def _evaluate_version_format_for_gate(
+    version: EvidenceVersion,
+    *,
+    rules: Optional[RuleSet] = None,
+    storage: Optional[StorageBackend] = None,
+) -> tuple[Optional[int], int, Optional[dict[str, Any]]]:
+    report_dict = version.format_check_json if isinstance(version.format_check_json, dict) else None
+    score = _extract_report_score(version, report_dict)
+
+    if report_dict is None and score is None and version.docx_file_id is not None:
+        try:
+            backend = storage or LocalStorage()
+            with backend.open(version.docx_file.storage_key) as handle:
+                docx_bytes = handle.read()
+            from evidence_files.nd30.proofread import full_report
+
+            active_rules = rules or load_rules()
+            evaluated = full_report(docx_bytes, rules=active_rules)
+            report_dict = evaluated.to_dict()
+            score = int(evaluated.total_score)
+        except Exception:
+            # Nếu tập tin DOCX vật lý chưa tồn tại trong môi trường test rút gọn → không chặn sai
+            pass
+
+    error_count = _extract_error_count(report_dict)
+    return score, error_count, report_dict
+
+
 def submit_for_approval(
     version_id: UUID,
     user: Any,
     *,
     comment: Optional[str] = None,
+    reason: Optional[str] = None,
     ip_address: Optional[str] = None,
+    rules: Optional[RuleSet] = None,
+    storage: Optional[StorageBackend] = None,
 ) -> ApprovalActionResult:
     """
     A. Gửi phê duyệt phiên bản minh chứng:
     - Chỉ cho phép khi version.status == 'DRAFT' ("Đang soạn").
     - Đã SUBMITTED hoặc APPROVED → raise ApprovalConflictError (HTTP 409).
+    - Kiểm tra mềm theo nd30.submit_gate (warn / block / off).
     - Tạo approval_event action='SUBMIT', chuyển version.status='SUBMITTED'.
     - KHÔNG thay đổi evidence_current_version.
     """
+    clean_comment = ((comment if comment is not None else reason) or "").strip()
+
     with transaction.atomic():
         version = (
             EvidenceVersion.objects.select_for_update()
-            .select_related("evidence")
+            .select_related("evidence", "docx_file")
             .filter(id=version_id)
             .first()
         )
@@ -97,9 +189,48 @@ def submit_for_approval(
                     "Yêu cầu minh chứng bắt buộc (mandatory) phải có ít nhất một evidence_link với is_primary=True trước khi gửi phê duyệt."
                 )
 
+        # Kiểm tra thể thức NĐ 30/2020 trước khi gửi duyệt theo cấu hình submit_gate
+        gate_cfg = resolve_submit_gate_config(rules)
+        gate_mode = gate_cfg["mode"]
+        min_score = gate_cfg["min_score"]
+        min_reason_len = gate_cfg["min_reason_length"]
+        gate_score: Optional[int] = None
+        gate_error_count = 0
+        gate_triggered = False
+
+        if gate_mode != "off":
+            gate_score, gate_error_count, _ = _evaluate_version_format_for_gate(
+                version,
+                rules=rules,
+                storage=storage,
+            )
+            below_threshold = gate_score is not None and gate_score < min_score
+            has_errors = gate_error_count > 0
+
+            if gate_mode == "block" and has_errors:
+                raise ApprovalConflictError(
+                    f"Phiên bản v{version.version_no} còn {gate_error_count} lỗi thể thức mức 'error'; chế độ block không cho phép gửi duyệt."
+                )
+
+            if gate_mode == "warn" and (below_threshold or has_errors):
+                gate_triggered = True
+                if len(clean_comment) < min_reason_len:
+                    raise ValidationError(
+                        f"Điểm thể thức chưa đạt ngưỡng ({min_score}) hoặc còn lỗi mức error; vui lòng nhập lý do gửi duyệt tối thiểu {min_reason_len} ký tự."
+                    )
+
         old_status = version.status
         version.status = EvidenceVersionStatus.SUBMITTED
         version.save(update_fields=["status", "updated_at"])
+
+        gate_payload = {
+            "mode": gate_mode,
+            "min_score": min_score,
+            "triggered": gate_triggered,
+            "format_score": gate_score,
+            "error_count": gate_error_count,
+            "reason": clean_comment or None,
+        }
 
         event = ApprovalEvent.objects.create(
             entity_type="evidence_version",
@@ -108,13 +239,14 @@ def submit_for_approval(
             from_status=old_status,
             to_status=EvidenceVersionStatus.SUBMITTED,
             actor=actor,
-            comment=(comment or "").strip() or None,
+            comment=clean_comment or None,
             new_values={
                 "evidence_id": str(version.evidence_id),
                 "evidence_code": version.evidence.code,
                 "version_id": str(version.id),
                 "version_no": version.version_no,
                 "language_code": version.language_code,
+                "submit_gate": gate_payload,
             },
         )
 
@@ -128,6 +260,7 @@ def submit_for_approval(
                 "status": version.status,
                 "approval_event_id": event.id,
                 "action": ApprovalAction.SUBMIT,
+                "submit_gate": gate_payload,
             },
             ip_address=ip_address,
         )

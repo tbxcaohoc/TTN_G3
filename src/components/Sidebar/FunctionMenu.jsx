@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  FileCheck2,
   FileEdit,
   GitCompare,
   LayoutDashboard,
@@ -15,17 +16,19 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import { useAuthStore } from "../../store/useAuthStore";
 
 export const MENU_ITEMS = [
   { to: "/tong-quan", label: "Tổng quan", shortLabel: "Tổng quan", icon: LayoutDashboard },
   { to: "/danh-muc", label: "Danh mục minh chứng", shortLabel: "Danh mục", icon: ClipboardList },
   { to: "/phan-cong", label: "Phân công", shortLabel: "Phân công", icon: UserCheck },
   { to: "/phe-duyet-log", label: "Phê duyệt & Log", shortLabel: "Phê duyệt", icon: CheckCircle2 },
-  { to: "/soan-thao-dich", label: "Soạn thảo & Dịch", shortLabel: "Soạn thảo", icon: FileEdit },
+  { to: "/soan-thao-dich", label: "Soạn thảo", shortLabel: "Soạn thảo", icon: FileEdit },
   { to: "/ma-tran-doi-sanh", label: "Ma trận đối sánh", shortLabel: "Đối sánh", icon: GitCompare },
   { to: "/kho-vat-ly", label: "Kho vật lý", shortLabel: "Kho vật lý", icon: Archive },
   { to: "/nganh-bo-chuan", label: "Ngành & Bộ chuẩn", shortLabel: "Bộ chuẩn", icon: BookOpen },
-  { to: "/phan-quyen", label: "Phân quyền", shortLabel: "Phân quyền", icon: ShieldCheck },
+  { to: "/quy-tac-the-thuc", label: "Quy tắc thể thức", shortLabel: "Quy tắc", icon: FileCheck2, adminOnly: true },
+  { to: "/phan-quyen", label: "Phân quyền", shortLabel: "Phân quyền", icon: ShieldCheck, adminOnly: true },
 ];
 
 export default function FunctionMenu({
@@ -34,6 +37,10 @@ export default function FunctionMenu({
   inDrawer = false,
   onCloseDrawer,
 }) {
+  const currentRole = useAuthStore((s) => s.currentRole);
+  const isAdmin = currentRole?.id === "admin";
+  const visibleItems = MENU_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+
   if (!inDrawer && collapsed) {
     return (
       <aside className="w-11 shrink-0 bg-[var(--qems-bg-surface)] border-l border-[var(--qems-border)] flex flex-col items-center py-3">
@@ -48,7 +55,7 @@ export default function FunctionMenu({
         </button>
 
         <nav className="mt-3 flex flex-col items-center gap-1" aria-label="Menu chức năng">
-          {MENU_ITEMS.map((item) => {
+          {visibleItems.map((item) => {
             const Icon = item.icon;
             return (
               <NavLink
@@ -108,7 +115,7 @@ export default function FunctionMenu({
         className="flex-1 overflow-y-auto qems-scroll p-2 space-y-0.5"
         aria-label="Menu chức năng"
       >
-        {MENU_ITEMS.map((item) => {
+        {visibleItems.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink
@@ -137,9 +144,12 @@ const PRIMARY_MOBILE_ROUTES = ["/tong-quan", "/soan-thao-dich", "/phe-duyet-log"
 
 export function MobileBottomNav() {
   const [moreOpen, setMoreOpen] = useState(false);
+  const currentRole = useAuthStore((s) => s.currentRole);
+  const isAdmin = currentRole?.id === "admin";
+  const visibleItems = MENU_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
-  const primaryItems = MENU_ITEMS.filter((item) => PRIMARY_MOBILE_ROUTES.includes(item.to));
-  const secondaryItems = MENU_ITEMS.filter((item) => !PRIMARY_MOBILE_ROUTES.includes(item.to));
+  const primaryItems = visibleItems.filter((item) => PRIMARY_MOBILE_ROUTES.includes(item.to));
+  const secondaryItems = visibleItems.filter((item) => !PRIMARY_MOBILE_ROUTES.includes(item.to));
 
   return (
     <>

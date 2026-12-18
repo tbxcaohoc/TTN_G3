@@ -720,6 +720,11 @@
           "reference": "Phụ lục I, Phần I, mục 3 Nghị định 30/2020/NĐ-CP (TCVN 6909:2001)"
         }
       }
+    },
+    "submit_gate": {
+      "mode": "warn",
+      "min_score": 75,
+      "min_reason_length": 10
     }
   }
 }

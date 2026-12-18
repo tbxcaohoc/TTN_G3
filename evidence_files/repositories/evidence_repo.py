@@ -326,6 +326,8 @@ class EvidenceRepository:
                             "status_label": EVIDENCE_STATUS_LABELS.get(effective_status, effective_status),
                             "stored_file_id": str(primary_file.id) if primary_file else None,
                             "original_filename": primary_file.original_filename if primary_file else None,
+                            "format_score": display_ver.format_score if display_ver else None,
+                            "format_check_json": display_ver.format_check_json if display_ver else None,
                             "updated_at": ev.updated_at.isoformat(),
                         }
                     )
@@ -436,6 +438,8 @@ class EvidenceRepository:
                     "current_version_id": str(cur_ver.id) if cur_ver else None,
                     "latest_version_id": str(latest_ver.id) if latest_ver else None,
                     "latest_version_no": latest_ver.version_no if latest_ver else None,
+                    "format_score": latest_ver.format_score if latest_ver else (display_ver.format_score if display_ver else None),
+                    "format_check_json": latest_ver.format_check_json if latest_ver else (display_ver.format_check_json if display_ver else None),
                     "pending_approval_event_id": (
                         str(pending_events[latest_ver.id])
                         if latest_ver and latest_ver.id in pending_events

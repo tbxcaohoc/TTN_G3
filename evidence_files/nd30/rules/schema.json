@@ -600,6 +600,16 @@
               }
             }
           }
+        },
+        "submit_gate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "min_score", "min_reason_length"],
+          "properties": {
+            "mode": { "type": "string", "enum": ["warn", "block", "off"] },
+            "min_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "min_reason_length": { "type": "integer", "minimum": 0 }
+          }
         }
       }
     },

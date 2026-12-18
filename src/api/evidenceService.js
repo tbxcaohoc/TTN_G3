@@ -54,6 +54,11 @@ import { findTreeEvidenceById, getEvidenceTreeForSet } from "../mock/evidenceTre
  * @property {string | null} [docxDownloadUrl]
  * @property {string | null} [pdfDownloadUrl]
  * @property {string | null} [previewUrl]
+ * @property {number | null} [formatScore]
+ * @property {string | null} [formatGrade]
+ * @property {string | null} [ruleSetVersion]
+ * @property {string | null} [currentRuleSetVersion]
+ * @property {Record<string, any> | null} [formatCheck]
  * @property {Array<Record<string, any>>} [duplicates]
  */
 
@@ -427,6 +432,17 @@ function appendAudit(entry) {
  * @returns {EvidenceVersionItem}
  */
 export function normalizeVersionRow(row) {
+  const report = row.formatCheck ?? row.format_check_json ?? null;
+  const rawScore =
+    row.formatScore ??
+    row.format_score ??
+    report?.total_score ??
+    report?.score ??
+    null;
+  const formatScore =
+    rawScore !== null && rawScore !== undefined && !Number.isNaN(Number(rawScore))
+      ? Number(rawScore)
+      : null;
   return {
     id: row.id || row.version_id,
     versionNo: row.versionNo ?? row.version_no ?? 1,
@@ -446,6 +462,13 @@ export function normalizeVersionRow(row) {
     docxDownloadUrl: row.docxDownloadUrl ?? row.docx_download_url ?? null,
     pdfDownloadUrl: row.pdfDownloadUrl ?? row.pdf_download_url ?? null,
     previewUrl: row.previewUrl ?? row.preview_url ?? null,
+    formatScore,
+    formatGrade: row.formatGrade ?? row.format_grade ?? report?.grade ?? null,
+    ruleSetVersion:
+      row.ruleSetVersion ?? row.rule_set_version ?? report?.rule_set_version ?? null,
+    currentRuleSetVersion:
+      row.currentRuleSetVersion ?? row.current_rule_set_version ?? null,
+    formatCheck: report,
     duplicates: row.duplicates || [],
   };
 }
@@ -456,7 +479,23 @@ export function normalizeVersionRow(row) {
  * @returns {EvidenceItem}
  */
 export function normalizeEvidenceItem(row) {
-  const versions = Array.isArray(row.versions) ? row.versions.map(normalizeVersionRow) : [];
+  let versions = Array.isArray(row.versions) ? row.versions.map(normalizeVersionRow) : [];
+  if (versions.length === 0 && (row.latest_version_id || row.current_version_id)) {
+    const fallbackVerId = row.latest_version_id || row.current_version_id;
+    versions = [
+      normalizeVersionRow({
+        id: fallbackVerId,
+        version_no: row.latest_version_no ?? 1,
+        language_code: "vi",
+        status: row.status || "DRAFT",
+        original_name: `${row.code || "evidence"}_v${row.latest_version_no ?? 1}.docx`,
+        created_by_name: row.assignee_name || "",
+        created_at: row.updated_at || new Date().toISOString(),
+        format_score: row.format_score ?? null,
+        format_check_json: row.format_check_json ?? null,
+      }),
+    ];
+  }
   const currentVersion = versions.find((v) => v.isCurrent);
   const base = {
     id: row.id,
@@ -485,6 +524,8 @@ export function normalizeEvidenceItem(row) {
     links: row.links,
     aunMapping: row.aunMapping ?? row.aun_mapping,
     remoteLock: row.remoteLock ?? row.remote_lock ?? null,
+    formatScore: row.formatScore ?? row.format_score ?? versions[0]?.formatScore ?? null,
+    formatCheck: row.formatCheck ?? row.format_check_json ?? versions[0]?.formatCheck ?? null,
     versions,
     approvalHistory: row.approvalHistory ?? row.approval_history ?? [],
   };
@@ -1436,7 +1477,36 @@ export async function compareVersions(
       params: { a: versionAId, b: versionBId },
       signal: options.signal,
     });
-    return data;
+    const normA = normalizeVersionRow(data.version_a || {});
+    const normB = normalizeVersionRow(data.version_b || {});
+    const [older, newer] = normA.versionNo <= normB.versionNo ? [normA, normB] : [normB, normA];
+    const diffLines = Array.isArray(data.text_diff?.lines) ? data.text_diff.lines : [];
+    const leftRows = [];
+    const rightRows = [];
+    for (const line of diffLines) {
+      if (line.startsWith("---") || line.startsWith("+++") || line.startsWith("@@")) continue;
+      if (line.startsWith("-")) {
+        leftRows.push({ text: line.slice(1), kind: "removed" });
+      } else if (line.startsWith("+")) {
+        rightRows.push({ text: line.slice(1), kind: "added" });
+      } else {
+        const clean = line.startsWith(" ") ? line.slice(1) : line;
+        leftRows.push({ text: clean, kind: "same" });
+        rightRows.push({ text: clean, kind: "same" });
+      }
+    }
+    const scoreDiff =
+      older.formatScore !== null && newer.formatScore !== null
+        ? newer.formatScore - older.formatScore
+        : data.score_diff ?? null;
+    return {
+      older,
+      newer,
+      scoreDiff,
+      leftRows,
+      rightRows,
+      textDiff: data.text_diff || null,
+    };
   }
   await delay(140, options.signal);
   const ev = mockEvidences.find((item) => item.id === evidenceId);
@@ -1465,11 +1535,70 @@ export async function compareVersions(
     kind: oldSet.has(line) ? "same" : "added",
   }));
 
+  const scoreDiff =
+    older.formatScore !== null &&
+    older.formatScore !== undefined &&
+    newer.formatScore !== null &&
+    newer.formatScore !== undefined
+      ? Number(newer.formatScore) - Number(older.formatScore)
+      : null;
+
   return {
     older: structuredClone(older),
     newer: structuredClone(newer),
+    scoreDiff,
     leftRows,
     rightRows,
+  };
+}
+
+let mockSubmitGateConfig = {
+  mode: "warn",
+  min_score: 75,
+  min_reason_length: 10,
+};
+
+export function setMockSubmitGateConfig(nextGate) {
+  mockSubmitGateConfig = {
+    ...mockSubmitGateConfig,
+    ...(nextGate || {}),
+  };
+}
+
+export function evaluateSubmitGateForVersion(version, submitGateCfg = mockSubmitGateConfig) {
+  const mode = String(submitGateCfg?.mode || "warn").toLowerCase();
+  const minScore = Number(submitGateCfg?.min_score ?? 75);
+  const minReasonLength = Number(submitGateCfg?.min_reason_length ?? 10);
+  if (mode === "off" || !version) {
+    return {
+      mode,
+      minScore,
+      minReasonLength,
+      triggered: false,
+      blocked: false,
+      score: version?.formatScore ?? null,
+      errorCount: 0,
+    };
+  }
+  const report = version.formatCheck ?? version.format_check_json ?? null;
+  const rawScore = version.formatScore ?? version.format_score ?? report?.total_score ?? report?.score ?? null;
+  const score = rawScore !== null && rawScore !== undefined ? Number(rawScore) : null;
+  const errorCount = Number(
+    report?.counts?.error ??
+      (Array.isArray(report?.issues)
+        ? report.issues.filter((i) => i?.severity === "error").length
+        : 0)
+  );
+  const belowThreshold = score !== null && score < minScore;
+  const hasErrors = errorCount > 0;
+  return {
+    mode,
+    minScore,
+    minReasonLength,
+    score,
+    errorCount,
+    blocked: mode === "block" && hasErrors,
+    triggered: mode === "warn" && (belowThreshold || hasErrors),
   };
 }
 
@@ -1508,6 +1637,20 @@ export async function submitForApproval(
   if (ver.status !== "DRAFT") {
     throw new Error("Chỉ được gửi duyệt phiên bản ở trạng thái Đang soạn.");
   }
+
+  const gateEval = evaluateSubmitGateForVersion(ver, mockSubmitGateConfig);
+  const cleanComment = String(comment || "").trim();
+  if (gateEval.blocked) {
+    throw new Error(
+      `Phiên bản v${ver.versionNo} còn ${gateEval.errorCount} lỗi thể thức mức 'error'; chế độ block không cho phép gửi duyệt (409).`
+    );
+  }
+  if (gateEval.triggered && cleanComment.length < gateEval.minReasonLength) {
+    throw new Error(
+      `Điểm thể thức chưa đạt ngưỡng (${gateEval.minScore}) hoặc còn lỗi mức error; vui lòng nhập lý do tối thiểu ${gateEval.minReasonLength} ký tự.`
+    );
+  }
+
   ver.status = "SUBMITTED";
   ev.status = "SUBMITTED";
   ev.submittedAt = new Date().toISOString();
@@ -1520,7 +1663,7 @@ export async function submitForApproval(
       actorName,
       createdAt: ev.submittedAt,
       versionNo: ver.versionNo,
-      note: comment || "Gửi phiên bản lên hàng chờ phê duyệt.",
+      note: cleanComment || "Gửi phiên bản lên hàng chờ phê duyệt.",
     },
     ...(ev.approvalHistory || []),
   ];
@@ -1532,7 +1675,17 @@ export async function submitForApproval(
     versionNo: ver.versionNo,
     actorName,
     oldValues: { status: "DRAFT", version_no: ver.versionNo },
-    newValues: { status: "SUBMITTED", version_no: ver.versionNo },
+    newValues: {
+      status: "SUBMITTED",
+      version_no: ver.versionNo,
+      submit_gate: {
+        mode: gateEval.mode,
+        triggered: gateEval.triggered,
+        format_score: gateEval.score,
+        error_count: gateEval.errorCount,
+        reason: cleanComment || null,
+      },
+    },
   });
   return structuredClone(ev);
 }
@@ -2100,5 +2253,297 @@ export function registerNd30VersionMock({
   });
   return structuredClone(newVer);
 }
+
+const DEFAULT_ND30_RULES_CONFIG = {
+  rule_set_version: "ND30-2020.1",
+  effective_from: "2020-03-05",
+  page: {
+    size: "A4",
+    width_mm: 210,
+    height_mm: 297,
+    orientation: "portrait",
+    margins_mm: {
+      top: [20, 25],
+      bottom: [20, 25],
+      left: [30, 35],
+      right: [15, 20],
+    },
+    default_margins_mm: {
+      top: 20,
+      bottom: 20,
+      left: 30,
+      right: 20,
+    },
+    rule_id: "ND30.PAGE.01",
+    description: "Khổ giấy A4 (210 mm x 297 mm), trình bày theo chiều dọc (portrait).",
+    reference: "Phụ lục I, Phần I, mục 1 Nghị định 30/2020/NĐ-CP",
+  },
+  font: {
+    name: "Times New Roman",
+    color: "000000",
+    rule_id: "ND30.FONT.01",
+    description: "Phông chữ tiếng Việt Times New Roman theo bộ mã ký tự Unicode (TCVN 6909:2001), màu đen (#000000).",
+    reference: "Phụ lục I, Phần I, mục 3 Nghị định 30/2020/NĐ-CP",
+  },
+  elements: {
+    quoc_hieu: {
+      rule_id: "ND30.ELEM.01",
+      size_pt: { min: 12, max: 13, default: 12 },
+      bold: true,
+      italic: false,
+      uppercase: true,
+      align: "center",
+      description: "Quốc hiệu 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM': in hoa, cỡ 12–13, đứng, đậm.",
+      reference: "Phụ lục I, Phần II, mục 1a NĐ 30/2020/NĐ-CP",
+    },
+    tieu_ngu: {
+      rule_id: "ND30.ELEM.02",
+      size_pt: { min: 13, max: 14, default: 13 },
+      bold: true,
+      italic: false,
+      uppercase: false,
+      align: "center",
+      description: "Tiêu ngữ 'Độc lập - Tự do - Hạnh phúc': in thường, cỡ 13–14, đứng, đậm, có đường kẻ ngang dưới.",
+      reference: "Phụ lục I, Phần II, mục 1b NĐ 30/2020/NĐ-CP",
+    },
+    co_quan: {
+      rule_id: "ND30.ELEM.03",
+      size_pt: { min: 12, max: 13, default: 12 },
+      bold: true,
+      italic: false,
+      uppercase: true,
+      align: "center",
+      description: "Tên cơ quan ban hành: in hoa, cỡ 12–13, đứng, đậm, đường kẻ ngang dài 1/3–1/2 dòng.",
+      reference: "Phụ lục I, Phần II, mục 2 NĐ 30/2020/NĐ-CP",
+    },
+    so_ky_hieu: {
+      rule_id: "ND30.ELEM.04",
+      size_pt: { min: 13, max: 13, default: 13 },
+      bold: false,
+      italic: false,
+      uppercase: false,
+      align: "center",
+      description: "Số và ký hiệu ('Số: .../...'): in thường, cỡ 13, đứng, không đậm.",
+      reference: "Phụ lục I, Phần II, mục 3 NĐ 30/2020/NĐ-CP",
+    },
+    dia_danh_ngay: {
+      rule_id: "ND30.ELEM.05",
+      size_pt: { min: 13, max: 14, default: 13 },
+      bold: false,
+      italic: true,
+      uppercase: false,
+      align: "center",
+      description: "Địa danh và ngày tháng ban hành: in thường, cỡ 13–14, nghiêng, không đậm.",
+      reference: "Phụ lục I, Phần II, mục 4 NĐ 30/2020/NĐ-CP",
+    },
+    ten_loai: {
+      rule_id: "ND30.ELEM.06",
+      size_pt: { min: 13, max: 14, default: 14 },
+      bold: true,
+      italic: false,
+      uppercase: true,
+      align: "center",
+      description: "Tên loại văn bản (mục 5a): in hoa, cỡ 13–14, đứng, đậm, căn giữa.",
+      reference: "Phụ lục I, Phần II, mục 5a NĐ 30/2020/NĐ-CP",
+    },
+    trich_yeu: {
+      rule_id: "ND30.ELEM.07",
+      size_pt: { min: 13, max: 14, default: 14 },
+      bold: true,
+      italic: false,
+      uppercase: false,
+      align: "center",
+      description: "Trích yếu nội dung: mục 5a cỡ 13–14 đậm; mục 5b (Công văn) cỡ 12–13 không đậm, bắt đầu 'V/v '.",
+      reference: "Phụ lục I, Phần II, mục 5a & 5b NĐ 30/2020/NĐ-CP",
+    },
+    noi_dung: {
+      rule_id: "ND30.ELEM.08",
+      size_pt: { min: 13, max: 14, default: 14 },
+      bold: false,
+      italic: false,
+      uppercase: false,
+      align: "justify",
+      description: "Nội dung văn bản: cỡ 13–14, căn đều (justify), lùi đầu dòng 1–1,27 cm, giãn dòng 1–1,5 lines.",
+      reference: "Phụ lục I, Phần II, mục 6 NĐ 30/2020/NĐ-CP",
+    },
+    chuc_vu_ky: {
+      rule_id: "ND30.ELEM.09",
+      size_pt: { min: 13, max: 14, default: 14 },
+      bold: true,
+      italic: false,
+      uppercase: true,
+      align: "center",
+      description: "Quyền hạn, chức vụ người ký: in hoa, cỡ 13–14, đứng, đậm, căn giữa ô phải.",
+      reference: "Phụ lục I, Phần II, mục 7a & 7b NĐ 30/2020/NĐ-CP",
+    },
+    ho_ten_ky: {
+      rule_id: "ND30.ELEM.10",
+      size_pt: { min: 13, max: 14, default: 14 },
+      bold: true,
+      italic: false,
+      uppercase: false,
+      align: "center",
+      description: "Họ và tên người ký: in thường, cỡ 13–14, đứng, đậm, căn giữa dưới chức vụ.",
+      reference: "Phụ lục I, Phần II, mục 7c NĐ 30/2020/NĐ-CP",
+    },
+    noi_nhan: {
+      rule_id: "ND30.ELEM.11",
+      size_pt: { min: 11, max: 12, default: 11 },
+      bold: false,
+      italic: false,
+      uppercase: false,
+      align: "left",
+      description: "Nơi nhận: tiêu đề 'Nơi nhận:' cỡ 12 nghiêng đậm; danh sách nơi nhận cỡ 11 đứng.",
+      reference: "Phụ lục I, Phần II, mục 9 NĐ 30/2020/NĐ-CP",
+    },
+    so_trang: {
+      rule_id: "ND30.ELEM.12",
+      size_pt: { min: 13, max: 14, default: 13 },
+      bold: false,
+      italic: false,
+      uppercase: false,
+      align: "center",
+      description: "Số trang: chữ số Ả-rập, cỡ 13–14, đặt căn giữa đầu trang, ẩn ở trang thứ nhất.",
+      reference: "Phụ lục I, Phần I, mục 4 NĐ 30/2020/NĐ-CP",
+    },
+  },
+  doc_types: {
+    QD: { code: "QD", abbreviation: "QĐ", name: "Quyết định", ten_loai_text: "QUYẾT ĐỊNH", trich_yeu_style: "5a", rule_id: "ND30.DOCTYPE.01" },
+    CV: { code: "CV", abbreviation: "CV", name: "Công văn", ten_loai_text: "", trich_yeu_style: "5b", rule_id: "ND30.DOCTYPE.02" },
+    TB: { code: "TB", abbreviation: "TB", name: "Thông báo", ten_loai_text: "THÔNG BÁO", trich_yeu_style: "5a", rule_id: "ND30.DOCTYPE.03" },
+    KH: { code: "KH", abbreviation: "KH", name: "Kế hoạch", ten_loai_text: "KẾ HOẠCH", trich_yeu_style: "5a", rule_id: "ND30.DOCTYPE.04" },
+    BC: { code: "BC", abbreviation: "BC", name: "Báo cáo", ten_loai_text: "BÁO CÁO", trich_yeu_style: "5a", rule_id: "ND30.DOCTYPE.05" },
+    BB: { code: "BB", abbreviation: "BB", name: "Biên bản", ten_loai_text: "BIÊN BẢN", trich_yeu_style: "5a", rule_id: "ND30.DOCTYPE.06" },
+    TTR: { code: "TTR", abbreviation: "TTr", name: "Tờ trình", ten_loai_text: "TỜ TRÌNH", trich_yeu_style: "5a", rule_id: "ND30.DOCTYPE.07" },
+    HD: { code: "HD", abbreviation: "HD", name: "Hướng dẫn", ten_loai_text: "HƯỚNG DẪN", trich_yeu_style: "5a", rule_id: "ND30.DOCTYPE.08" },
+  },
+  severity_weights: { error: 10, warning: 4, info: 1 },
+  layout: {
+    checker: {
+      max_score: 100,
+      min_score: 0,
+      grade_thresholds: { A: 90, B: 75, C: 60 },
+    },
+    proofread: {
+      score_weights: { format: 0.7, text: 0.3 },
+      rules: {
+        whitespace: { rule_id: "ND30.TEXT.01", severity: "warning", auto_fixable: true, description: "Kiểm tra khoảng trắng thừa và khoảng trắng quanh dấu câu." },
+        punctuation: { rule_id: "ND30.TEXT.02", severity: "warning", auto_fixable: false, description: "Kiểm tra dấu câu lặp, dấu kết thúc đoạn và đóng mở ngoặc." },
+        capitalization: { rule_id: "ND30.TEXT.03", severity: "warning", auto_fixable: false, description: "Viết hoa đầu câu và danh từ riêng cơ quan, chức danh theo viet_hoa.json." },
+        abbreviations: { rule_id: "ND30.TEXT.04", severity: "warning", auto_fixable: false, description: "Chữ viết tắt ngoài danh sách cho phép cần được chú giải lần đầu." },
+        numbers_dates: { rule_id: "ND30.TEXT.05", severity: "warning", auto_fixable: false, description: "Ngày tháng đúng mẫu NĐ 30 và phân cách hàng nghìn bằng dấu chấm." },
+        spelling: { rule_id: "ND30.TEXT.06", severity: "info", auto_fixable: false, description: "Đối chiếu âm tiết tiếng Việt với từ điển chuẩn cục bộ." },
+        unicode: { rule_id: "ND30.TEXT.07", severity: "warning", auto_fixable: true, description: "Chuẩn hóa Unicode dựng sẵn (NFC) và phát hiện lẫn bảng mã cũ." },
+      },
+    },
+    submit_gate: { mode: "warn", min_score: 75, min_reason_length: 10 },
+  },
+  limits: {
+    max_file_mb: 50,
+    max_preview_paragraphs: 200,
+    preview_rate_limit_per_minute: 10,
+  },
+};
+
+/**
+ * GET /api/nd30/rules/
+ * Lấy cấu hình bộ quy tắc NĐ 30/2020 hiện hành (chỉ đọc).
+ * @param {ApiCallOptions} [options]
+ */
+export async function fetchNd30RulesConfig(options = {}) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.get("/api/nd30/rules/", {
+      signal: options.signal,
+    });
+    return data;
+  }
+  await delay(80, options.signal);
+  throwIfAborted(options.signal);
+  const res = structuredClone(DEFAULT_ND30_RULES_CONFIG);
+  res.layout.submit_gate = { ...mockSubmitGateConfig };
+  return res;
+}
+
+/**
+ * POST /api/evidence-versions/<id>/format-check/
+ * Kiểm tra lại thể thức cho một phiên bản cụ thể (không tạo phiên bản mới, không đổi current_version).
+ * @param {{ evidenceId?: string, versionId: string, docType?: string, actorName?: string }} params
+ * @param {ApiCallOptions} [options]
+ */
+export async function recheckVersionFormat(
+  { evidenceId, versionId, docType, actorName = "Chuyên viên ĐBCL" },
+  options = {}
+) {
+  if (!isMockApiEnabled()) {
+    const { data } = await apiClient.post(
+      `/api/evidence-versions/${versionId}/format-check/`,
+      docType ? { doc_type: docType } : {},
+      { signal: options.signal }
+    );
+    return data;
+  }
+  await delay(140, options.signal);
+  throwIfAborted(options.signal);
+  const targetEv =
+    mockEvidences.find((ev) => ev.id === evidenceId) ||
+    mockEvidences.find((ev) => ev.versions?.some((v) => v.id === versionId));
+  if (!targetEv) throw new Error("Không tìm thấy minh chứng chứa phiên bản cần kiểm tra.");
+  const targetVer = targetEv.versions?.find((v) => v.id === versionId);
+  if (!targetVer) throw new Error("Không tìm thấy phiên bản cần kiểm tra lại thể thức.");
+
+  const currentRuleVersion = DEFAULT_ND30_RULES_CONFIG.rule_set_version;
+  const existingIssues = Array.isArray(targetVer.formatCheck?.issues)
+    ? targetVer.formatCheck.issues
+    : [];
+  const nextScore = targetVer.formatScore !== null && targetVer.formatScore !== undefined
+    ? Number(targetVer.formatScore)
+    : 88;
+  const nextGrade =
+    nextScore >= 90 ? "A" : nextScore >= 75 ? "B" : nextScore >= 60 ? "C" : "D";
+  const nextCounts = {
+    error: existingIssues.filter((i) => i?.severity === "error").length,
+    warning: existingIssues.filter((i) => i?.severity === "warning").length,
+    info: existingIssues.filter((i) => i?.severity === "info").length,
+  };
+  const updatedReport = {
+    rule_set_version: currentRuleVersion,
+    detected_doc_type: docType || targetVer.formatCheck?.detected_doc_type || "QD",
+    total_score: nextScore,
+    grade: nextGrade,
+    format_score: targetVer.formatCheck?.format_score ?? nextScore,
+    text_score: targetVer.formatCheck?.text_score ?? 92,
+    counts: nextCounts,
+    issues: existingIssues,
+    checked_at: new Date().toISOString(),
+  };
+
+  targetVer.ruleSetVersion = currentRuleVersion;
+  targetVer.formatScore = nextScore;
+  targetVer.formatGrade = nextGrade;
+  targetVer.formatCheck = updatedReport;
+
+  appendAudit({
+    action: "FORMAT_CHECK",
+    actionLabel: "Kiểm tra lại thể thức NĐ 30",
+    evidenceCode: targetEv.code,
+    versionNo: targetVer.versionNo,
+    actorName,
+    oldValues: { version_id: targetVer.id },
+    newValues: {
+      rule_set_version: currentRuleVersion,
+      format_score: nextScore,
+      format_grade: nextGrade,
+    },
+  });
+
+  return {
+    version_id: targetVer.id,
+    rule_set_version: currentRuleVersion,
+    total_score: nextScore,
+    grade: nextGrade,
+    report: structuredClone(updatedReport),
+  };
+}
+
 
 

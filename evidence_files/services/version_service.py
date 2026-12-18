@@ -176,6 +176,7 @@ def _extract_docx_paragraphs(stored_file: StoredFile, backend: StorageBackend) -
 
 def _version_metadata(version: EvidenceVersion) -> dict[str, Any]:
     primary_file = version.docx_file or version.pdf_file
+    report_json = version.format_check_json if isinstance(version.format_check_json, dict) else None
     return {
         "id": str(version.id),
         "evidence_id": str(version.evidence_id),
@@ -188,6 +189,9 @@ def _version_metadata(version: EvidenceVersion) -> dict[str, Any]:
         "sha256": version.file_sha256,
         "source": version.source,
         "status": version.status,
+        "format_score": version.format_score,
+        "format_grade": report_json.get("grade") if report_json else None,
+        "rule_set_version": report_json.get("rule_set_version") if report_json else None,
     }
 
 
@@ -251,10 +255,17 @@ def compare_versions(
                 "lines": raw_diff[:limit],
             }
 
+    score_diff = (
+        int(version_b.format_score) - int(version_a.format_score)
+        if version_a.format_score is not None and version_b.format_score is not None
+        else None
+    )
+
     return {
         "version_a": _version_metadata(version_a),
         "version_b": _version_metadata(version_b),
         "same_sha256": bool(version_a.file_sha256 and version_a.file_sha256 == version_b.file_sha256),
+        "score_diff": score_diff,
         "text_diff": text_diff,
     }
 

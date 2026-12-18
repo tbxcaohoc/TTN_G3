@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   downloadEvidenceVersion,
+  evaluateSubmitGateForVersion,
   fetchEvidenceById,
+  fetchNd30RulesConfig,
   isRequestCanceled,
   replaceEvidence,
   submitForApproval,
@@ -42,6 +44,27 @@ export default function SoanThaoDichPage() {
   const [error, setError] = useState("");
   const [metaDrawerOpen, setMetaDrawerOpen] = useState(false);
   const [previewVersion, setPreviewVersion] = useState(null);
+  const [submitGateCfg, setSubmitGateCfg] = useState({
+    mode: "warn",
+    min_score: 75,
+    min_reason_length: 10,
+  });
+  const [activeRuleSetVersion, setActiveRuleSetVersion] = useState("ND30-2020.1");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchNd30RulesConfig({ signal: controller.signal })
+      .then((cfg) => {
+        if (cfg?.layout?.submit_gate) {
+          setSubmitGateCfg(cfg.layout.submit_gate);
+        }
+        if (cfg?.rule_set_version) {
+          setActiveRuleSetVersion(cfg.rule_set_version);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   const handleTabChange = (nextTab) => {
     const next = new URLSearchParams(searchParams);
@@ -149,12 +172,12 @@ export default function SoanThaoDichPage() {
     }
   };
 
-  const handleSubmitForApproval = async (version) => {
-    if (!evidence || !version) return;
+  const executeSubmitForApproval = async (version, comment = "") => {
     try {
       await submitForApproval({
         evidenceId: evidence.id,
         versionId: version.id,
+        comment: comment || undefined,
         actorName: currentRole.userName,
       });
       bumpDataVersion();
@@ -170,6 +193,46 @@ export default function SoanThaoDichPage() {
         message: err?.message || "Vui lòng kiểm tra trạng thái và liên kết chính.",
       });
     }
+  };
+
+  const handleSubmitForApproval = async (version) => {
+    if (!evidence || !version) return;
+    const gate = evaluateSubmitGateForVersion(version, submitGateCfg);
+    if (gate.blocked) {
+      addToast({
+        type: "error",
+        title: "Bị chặn gửi duyệt theo quy tắc NĐ 30",
+        message: `Phiên bản v${version.versionNo} còn ${gate.errorCount} lỗi thể thức mức 'error'. Chế độ block yêu cầu khắc phục trước khi gửi duyệt.`,
+      });
+      return;
+    }
+    if (gate.triggered) {
+      const minLen = gate.minReasonLength || 10;
+      const reasonDetails = [
+        gate.score !== null && gate.score < gate.minScore
+          ? `điểm thể thức (${gate.score}/100) thấp hơn ngưỡng (${gate.minScore})`
+          : null,
+        gate.errorCount > 0 ? `còn ${gate.errorCount} lỗi mức 'error'` : null,
+      ]
+        .filter(Boolean)
+        .join(" và ");
+
+      openConfirm({
+        title: `Cảnh báo thể thức trước khi gửi duyệt ${evidence.code}?`,
+        description: `Phiên bản v${version.versionNo} hiện có ${reasonDetails || "cảnh báo thể thức"}. Nếu vẫn muốn gửi duyệt, bạn bắt buộc phải nhập lý do (tối thiểu ${minLen} ký tự).`,
+        confirmLabel: "Xác nhận gửi duyệt",
+        tone: "danger",
+        requireReason: true,
+        minReasonLength: minLen,
+        reasonLabel: `Lý do vẫn gửi duyệt (tối thiểu ${minLen} ký tự)`,
+        reasonPlaceholder: "Nêu rõ lý do vẫn gửi duyệt khi điểm thể thức dưới ngưỡng hoặc còn lỗi...",
+        onConfirm: async (reason) => {
+          await executeSubmitForApproval(version, reason);
+        },
+      });
+      return;
+    }
+    await executeSubmitForApproval(version);
   };
 
   const handleReplaceEvidence = (version) => {
@@ -228,7 +291,7 @@ export default function SoanThaoDichPage() {
 
   return (
     <div className="flex flex-1 min-h-0 gap-4">
-      {/* Vùng nội dung chính của Soạn thảo & Dịch */}
+      {/* Vùng nội dung chính của Soạn thảo */}
       <div className="flex-1 min-w-0 flex flex-col space-y-4">
         {!editorFullscreen && (
           <EvidenceHeader
@@ -278,6 +341,7 @@ export default function SoanThaoDichPage() {
           {activeTab === "history" && (
             <VersionHistory
               evidence={evidence}
+              activeRuleSetVersion={activeRuleSetVersion}
               onPreview={(ver) => setPreviewVersion(ver)}
               onDownload={handleDownload}
               onRestored={bumpDataVersion}

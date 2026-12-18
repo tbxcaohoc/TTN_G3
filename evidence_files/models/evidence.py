@@ -390,3 +390,35 @@ class EvidenceDuplicateCandidate(models.Model):
                 name="uq_duplicate_candidate_pair",
             )
         ]
+
+
+class EvidenceDraft(models.Model):
+    """Lưu nháp dữ liệu có cấu trúc DraftData (JSON) cho quá trình soạn thảo NĐ 30/2020."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    evidence = models.ForeignKey(
+        Evidence,
+        on_delete=models.CASCADE,
+        db_column="evidence_id",
+        related_name="drafts",
+    )
+    doc_type = models.CharField(max_length=16, default="CV")
+    draft_json = models.JSONField(default=dict)
+    created_by = models.ForeignKey(
+        Profile,
+        on_delete=models.PROTECT,
+        db_column="created_by_id",
+        related_name="created_evidence_drafts",
+        db_constraint=False,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = True
+        db_table = "evidence_draft"
+        ordering = ["-updated_at", "-created_at"]
+        indexes = [
+            models.Index(fields=["evidence", "-updated_at"], name="ix_evidence_draft_ev_upd"),
+        ]
+

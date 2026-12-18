@@ -551,6 +551,15 @@ def _validate_and_build_ruleset(raw: dict[str, Any], source_path: Path) -> RuleS
                 raise RuleSetError(
                     f"Tổng trọng số điểm thể thức và văn bản trong $.layout.proofread.score_weights phải bằng 1.0 (hiện tại: {w_sum})."
                 )
+        if "submit_gate" in layout_raw:
+            gate = layout_raw["submit_gate"]
+            if gate.get("mode") not in {"warn", "block", "off"}:
+                raise RuleSetError("$.layout.submit_gate.mode phải thuộc ['warn', 'block', 'off'].")
+            min_score = int(gate.get("min_score", 75))
+            if not (0 <= min_score <= 100):
+                raise RuleSetError("$.layout.submit_gate.min_score phải nằm trong [0, 100].")
+            if int(gate.get("min_reason_length", 10)) < 0:
+                raise RuleSetError("$.layout.submit_gate.min_reason_length phải >= 0.")
 
     ruleset = RuleSet(
         rule_set_version=raw["rule_set_version"],

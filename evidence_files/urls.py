@@ -27,6 +27,17 @@ from evidence_files.controllers.institution_controller import (
     InstitutionProfileController,
     NextNumberController,
 )
+from evidence_files.controllers.nd30_controller import (
+    Nd30AutofixController,
+    Nd30ComposeController,
+    Nd30DocTypesController,
+    Nd30DraftLatestController,
+    Nd30DraftSaveController,
+    Nd30FormatCheckController,
+    Nd30ImportController,
+    Nd30PreviewController,
+    Nd30RulesController,
+)
 from evidence_files.controllers.onlyoffice_controller import (
     OnlyOfficeCallbackController,
     OnlyOfficeEditorConfigController,
@@ -72,6 +83,21 @@ urlpatterns = [
         name="evidence-versions",
     ),
     path(
+        "api/evidences/<uuid:evidence_id>/drafts/",
+        Nd30DraftSaveController.as_view(),
+        name="nd30-draft-save",
+    ),
+    path(
+        "api/evidences/<uuid:evidence_id>/drafts/latest/",
+        Nd30DraftLatestController.as_view(),
+        name="nd30-draft-latest",
+    ),
+    path(
+        "api/evidences/<uuid:evidence_id>/compose/",
+        Nd30ComposeController.as_view(),
+        name="nd30-compose",
+    ),
+    path(
         "api/evidences/<uuid:evidence_id>/replace/",
         ReplaceEvidenceController.as_view(),
         name="evidence-replace",
@@ -95,6 +121,16 @@ urlpatterns = [
         "api/evidence-versions/<uuid:version_id>/restore/",
         VersionRestoreController.as_view(),
         name="version-restore",
+    ),
+    path(
+        "api/evidence-versions/<uuid:version_id>/format-check/",
+        Nd30FormatCheckController.as_view(),
+        name="nd30-format-check",
+    ),
+    path(
+        "api/evidence-versions/<uuid:version_id>/autofix/",
+        Nd30AutofixController.as_view(),
+        name="nd30-autofix",
     ),
     path(
         "api/evidence-versions/<uuid:version_id>/submit/",
@@ -145,6 +181,26 @@ urlpatterns = [
         "api/nd30/next-number/",
         NextNumberController.as_view(),
         name="nd30-next-number",
+    ),
+    path(
+        "api/nd30/preview/",
+        Nd30PreviewController.as_view(),
+        name="nd30-preview",
+    ),
+    path(
+        "api/nd30/import/",
+        Nd30ImportController.as_view(),
+        name="nd30-import",
+    ),
+    path(
+        "api/nd30/doc-types/",
+        Nd30DocTypesController.as_view(),
+        name="nd30-doc-types",
+    ),
+    path(
+        "api/nd30/rules/",
+        Nd30RulesController.as_view(),
+        name="nd30-rules",
     ),
     path("versions/create-from-template/", CreateFromTemplateController.as_view(), name="create-from-template"),
     path("versions/upload/", UploadExternalFileController.as_view(), name="upload-external"),

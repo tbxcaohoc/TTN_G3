@@ -374,9 +374,17 @@ def handle_onlyoffice_callback(
                 ip_address=ip_address,
             )
 
+            from evidence_files.services.compliance_service import enqueue_version_format_check
             from evidence_files.services.version_service import detect_duplicates
 
             detect_duplicates(new_version.id, ip_address=ip_address)
+
+            if new_version.docx_file_id is not None:
+                transaction.on_commit(
+                    lambda vid=new_version.id, cb_backend=backend: enqueue_version_format_check(
+                        vid, storage=cb_backend
+                    )
+                )
 
             return CallbackSaveResult(idempotent=False, ignored=False, new_version=new_version)
     except HashMismatchError as exc:

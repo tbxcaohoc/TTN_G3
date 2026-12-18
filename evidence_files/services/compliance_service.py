@@ -1,12 +1,14 @@
-from __future__ import annotations
-
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
+import logging
 import shutil
+import threading
 from typing import Any, Optional
 from uuid import UUID
 
+from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
-from django.db import transaction
+from django.db import close_old_connections, transaction
 
 from evidence_files.constants import (
     AuditAction,
@@ -25,6 +27,89 @@ from evidence_files.services.storage import LocalStorage, StorageBackend
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PDF_MIME = "application/pdf"
 DEFAULT_BUCKET = "evidence_local"
+
+logger = logging.getLogger(__name__)
+_FORMAT_CHECK_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="nd30-check")
+_PENDING_LOCK = threading.Lock()
+_PENDING_FUTURES: set[Future[Any]] = set()
+
+
+try:
+    from celery import shared_task  # type: ignore[import-untyped]
+except Exception:  # pragma: no cover - optional dependency
+    shared_task = None
+
+
+def _execute_background_format_check(
+    version_id: UUID,
+    *,
+    doc_type: Optional[str] = None,
+    storage: Optional[StorageBackend] = None,
+) -> Optional[dict[str, Any]]:
+    try:
+        report = run_check(version_id=version_id, user=None, doc_type=doc_type, storage=storage)
+        return report.to_dict()
+    except Exception as exc:
+        logger.warning(
+            "ND30 background format check failed for version_id=%s (%s)",
+            version_id,
+            exc.__class__.__name__,
+        )
+        return None
+    finally:
+        close_old_connections()
+
+
+if shared_task is not None:
+    @shared_task(name="evidence_files.nd30.run_version_format_check")
+    def run_version_format_check_task(version_id_str: str, doc_type: Optional[str] = None) -> Optional[dict[str, Any]]:
+        return _execute_background_format_check(UUID(version_id_str), doc_type=doc_type)
+else:
+    run_version_format_check_task = None
+
+
+def enqueue_version_format_check(
+    version_id: UUID,
+    *,
+    doc_type: Optional[str] = None,
+    storage: Optional[StorageBackend] = None,
+) -> Future[Any] | Any:
+    """
+    Đưa việc kiểm tra thể thức vào hàng đợi nền:
+    - Nếu Celery được cấu hình rõ ràng (ND30_USE_CELERY=True) thì gửi task Celery.
+    - Ngược lại dùng ThreadPoolExecutor giới hạn luồng (max_workers=2).
+    Lỗi khi soát thể thức được bắt an toàn để không làm hỏng phiên bản vừa lưu.
+    """
+    use_celery = bool(getattr(settings, "ND30_USE_CELERY", False)) and run_version_format_check_task is not None
+    if use_celery:
+        return run_version_format_check_task.delay(str(version_id), doc_type=doc_type)
+
+    future = _FORMAT_CHECK_EXECUTOR.submit(
+        _execute_background_format_check,
+        version_id,
+        doc_type=doc_type,
+        storage=storage,
+    )
+    with _PENDING_LOCK:
+        _PENDING_FUTURES.add(future)
+
+    def _cleanup(done: Future[Any]) -> None:
+        with _PENDING_LOCK:
+            _PENDING_FUTURES.discard(done)
+
+    future.add_done_callback(_cleanup)
+    return future
+
+
+def wait_for_pending_checks(timeout: float = 5.0) -> None:
+    """Chờ các tác vụ soát thể thức nền hiện có hoàn tất (phục vụ kiểm thử đồng bộ)."""
+    with _PENDING_LOCK:
+        snapshot = list(_PENDING_FUTURES)
+    for future in snapshot:
+        try:
+            future.result(timeout=timeout)
+        except Exception:
+            pass
 
 
 @dataclass(frozen=True)

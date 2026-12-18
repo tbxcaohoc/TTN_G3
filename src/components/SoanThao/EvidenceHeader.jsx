@@ -19,6 +19,7 @@ import { useAuthStore } from "../../store/useAuthStore";
 import { useQemsStore } from "../../store/useQemsStore";
 import { useSelectionStore } from "../../store/useSelectionStore";
 import StatusBadge from "../common/StatusBadge";
+import FormatScoreBadge from "./FormatScoreBadge";
 
 function formatDueDate(isoDate) {
   if (!isoDate) return { text: "Chưa đặt hạn", overdue: false };
@@ -71,6 +72,13 @@ export default function EvidenceHeader({
   const currentVersion = evidence.versions?.find(
     (v) => v.id === evidence.currentVersionId
   );
+  const activeVersionForFormat =
+    (latestVersion && (latestVersion.formatScore !== null && latestVersion.formatScore !== undefined)
+      ? latestVersion
+      : null) ||
+    latestVersion ||
+    currentVersion ||
+    null;
 
   const dueInfo = formatDueDate(evidence.dueDate);
   const missingPrimaryLink =
@@ -324,6 +332,9 @@ export default function EvidenceHeader({
             {evidence.title}
           </h2>
           <StatusBadge status={evidence.status} />
+          {activeVersionForFormat && (
+            <FormatScoreBadge version={activeVersionForFormat} />
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--qems-text-muted)]">

@@ -73,6 +73,11 @@ class AuditAction(models.TextChoices):
     APPROVAL_REPLACE = "APPROVAL_REPLACE", "Thay thế phiên bản minh chứng"
     FORMAT_CHECK = "FORMAT_CHECK", "Kiểm tra thể thức NĐ 30/2020"
     AUTOFIX_FORMAT = "AUTOFIX_FORMAT", "Tự sửa lỗi thể thức NĐ 30/2020"
+    ND30_PREVIEW = "ND30_PREVIEW", "Xem trước PDF NĐ 30/2020"
+    ND30_SAVE_DRAFT = "ND30_SAVE_DRAFT", "Lưu nháp dữ liệu soạn thảo NĐ 30/2020"
+    ND30_COMPOSE = "ND30_COMPOSE", "Soạn và dựng phiên bản minh chứng NĐ 30/2020"
+    ND30_IMPORT = "ND30_IMPORT", "Nhập và trích cấu trúc văn bản NĐ 30/2020"
+    ND30_VIEW_CONFIG = "ND30_VIEW_CONFIG", "Xem cấu hình quy tắc NĐ 30/2020"
 
 
 class ApprovalAction(models.TextChoices):

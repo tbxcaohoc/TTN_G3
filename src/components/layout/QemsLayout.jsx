@@ -69,7 +69,7 @@ export default function QemsLayout() {
             {/* Thanh tiêu đề trang + badge bộ chuẩn */}
             <div className="px-5 py-3.5 border-b border-[#E5E9F0] flex items-center justify-between gap-3 flex-wrap">
               <h1 className="text-base font-bold text-[#1F2937] tracking-tight">
-                {activeMenu?.label || "Soạn thảo & Dịch"}
+                {activeMenu?.label || "Soạn thảo"}
               </h1>
               <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-[#EAF1FF] text-[#2563EB] border border-[#BFDBFE]">
                 {activeStandardSet?.badgeLabel || "Bộ GD&ĐT -- AUN-QA v4.0"}

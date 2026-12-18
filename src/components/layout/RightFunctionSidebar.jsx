@@ -20,7 +20,7 @@ export const FUNCTION_MENU_ITEMS = [
   { to: "/danh-muc", label: "Danh mục minh chứng", icon: ClipboardList },
   { to: "/phan-cong", label: "Phân công", icon: UserCheck },
   { to: "/phe-duyet", label: "Phê duyệt & Log", icon: CheckCircle2 },
-  { to: "/soan-thao", label: "Soạn thảo & Dịch", icon: FileEdit },
+  { to: "/soan-thao", label: "Soạn thảo", icon: FileEdit },
   { to: "/doi-sanh", label: "Ma trận đối sánh", icon: GitCompare },
   { to: "/kho-vat-ly", label: "Kho vật lý", icon: Archive },
   { to: "/nganh-bo-chuan", label: "Ngành & Bộ chuẩn", icon: BookOpen },

@@ -4,18 +4,27 @@ import {
   ArrowUp,
   Download,
   Eye,
+  FileCheck2,
   GitCompare,
   GitCommitHorizontal,
+  RefreshCw,
   RotateCcw,
   Star,
   Table2,
 } from "lucide-react";
-import { compareVersions, restoreVersion } from "../../api/evidenceService";
+import {
+  compareVersions,
+  fetchNd30RulesConfig,
+  recheckVersionFormat,
+  restoreVersion,
+} from "../../api/evidenceService";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useQemsStore } from "../../store/useQemsStore";
 import { EmptyState } from "../common/ListStates";
 import StatusBadge from "../common/StatusBadge";
 import CompareDrawer from "./CompareDrawer";
+import FormatReportDrawer from "./FormatReportDrawer";
+import FormatScoreBadge from "./FormatScoreBadge";
 
 const SOURCE_LABELS = {
   TEMPLATE: "Từ mẫu",
@@ -44,6 +53,7 @@ function formatDateTime(iso) {
 
 export default function VersionHistory({
   evidence,
+  activeRuleSetVersion: activeRuleSetProp = "",
   onPreview,
   onDownload,
   onRestored,
@@ -61,6 +71,28 @@ export default function VersionHistory({
   const [selectedIds, setSelectedIds] = useState([]);
   const [comparing, setComparing] = useState(false);
   const [comparisonResult, setComparisonResult] = useState(null);
+  const [reportVersion, setReportVersion] = useState(null);
+  const [recheckingId, setRecheckingId] = useState(null);
+  const [fetchedRuleVersion, setFetchedRuleVersion] = useState("ND30-2020.1");
+
+  React.useEffect(() => {
+    if (activeRuleSetProp) return undefined;
+    let cancelled = false;
+    const controller = new AbortController();
+    fetchNd30RulesConfig({ signal: controller.signal })
+      .then((cfg) => {
+        if (!cancelled && cfg?.rule_set_version) {
+          setFetchedRuleVersion(cfg.rule_set_version);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [activeRuleSetProp]);
+
+  const activeRuleSetVersion = activeRuleSetProp || fetchedRuleVersion;
 
   const rawVersions = evidence.versions || [];
   const versions = useMemo(() => {
@@ -124,6 +156,45 @@ export default function VersionHistory({
         onRestored?.();
       },
     });
+  };
+
+  const handleRecheckVersion = async (ver) => {
+    if (!ver) return;
+    setRecheckingId(ver.id);
+    try {
+      const res = await recheckVersionFormat({
+        evidenceId: evidence.id,
+        versionId: ver.id,
+        actorName: currentRole.userName,
+      });
+      if (reportVersion?.id === ver.id) {
+        setReportVersion((prev) =>
+          prev
+            ? {
+                ...prev,
+                ruleSetVersion: res.rule_set_version,
+                formatScore: res.total_score,
+                formatGrade: res.grade,
+                formatCheck: res.report,
+              }
+            : prev
+        );
+      }
+      addToast({
+        type: "success",
+        title: "Đã kiểm tra lại thể thức",
+        message: `Phiên bản đạt ${res.total_score}/100 (Loại ${res.grade}) theo bộ quy tắc ${res.rule_set_version}.`,
+      });
+      onRestored?.();
+    } catch (err) {
+      addToast({
+        type: "error",
+        title: "Kiểm tra lại thất bại",
+        message: err?.message || "Không thể soát lại thể thức cho phiên bản này.",
+      });
+    } finally {
+      setRecheckingId(null);
+    }
   };
 
   if (versions.length === 0) {
@@ -218,6 +289,7 @@ export default function VersionHistory({
                 <th className="py-2.5 px-3">Thời điểm</th>
                 <th className="py-2.5 px-3">Kích thước</th>
                 <th className="py-2.5 px-3">Trạng thái</th>
+                <th className="py-2.5 px-3">Thể thức</th>
                 <th className="py-2.5 px-3 text-center">Hiện hành</th>
                 <th className="py-2.5 px-3 text-right">Hành động</th>
               </tr>
@@ -267,6 +339,38 @@ export default function VersionHistory({
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
                       <StatusBadge status={ver.status} />
+                    </td>
+                    <td className="py-3 px-3">
+                      <div className="flex flex-col items-start gap-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <FormatScoreBadge version={ver} compact />
+                          <button
+                            type="button"
+                            onClick={() => setReportVersion(ver)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-[var(--qems-accent)] bg-[var(--qems-accent-soft)] hover:opacity-90 whitespace-nowrap"
+                          >
+                            <FileCheck2 className="w-3 h-3" />
+                            Xem báo cáo
+                          </button>
+                        </div>
+                        {ver.ruleSetVersion &&
+                          activeRuleSetVersion &&
+                          ver.ruleSetVersion !== activeRuleSetVersion && (
+                            <button
+                              type="button"
+                              disabled={recheckingId === ver.id}
+                              onClick={() => handleRecheckVersion(ver)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] hover:bg-[#FEF3C7] disabled:opacity-50 whitespace-nowrap"
+                            >
+                              <RefreshCw
+                                className={`w-3 h-3 ${recheckingId === ver.id ? "animate-spin" : ""}`}
+                              />
+                              {recheckingId === ver.id
+                                ? "Đang soát..."
+                                : "Kiểm tra lại theo quy tắc mới"}
+                            </button>
+                          )}
+                      </div>
                     </td>
                     <td className="py-3 px-3 text-center">
                       {isCurrent ? (
@@ -361,6 +465,7 @@ export default function VersionHistory({
                         v{ver.versionNo}
                       </span>
                       <StatusBadge status={ver.status} />
+                      <FormatScoreBadge version={ver} compact />
                       <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--qems-bg-subtle)] border border-[var(--qems-border)] text-[var(--qems-text-secondary)]">
                         {SOURCE_LABELS[ver.source] || ver.source} ·{" "}
                         {ver.languageCode.toUpperCase()}
@@ -391,6 +496,29 @@ export default function VersionHistory({
                       <Eye className="w-3 h-3" />
                       Xem PDF
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setReportVersion(ver)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md text-[var(--qems-accent)] bg-[var(--qems-accent-soft)] border border-[var(--qems-accent-border)] hover:opacity-90"
+                    >
+                      <FileCheck2 className="w-3 h-3" />
+                      Xem báo cáo
+                    </button>
+                    {ver.ruleSetVersion &&
+                      activeRuleSetVersion &&
+                      ver.ruleSetVersion !== activeRuleSetVersion && (
+                        <button
+                          type="button"
+                          disabled={recheckingId === ver.id}
+                          onClick={() => handleRecheckVersion(ver)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md font-semibold text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] hover:bg-[#FEF3C7] disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            className={`w-3 h-3 ${recheckingId === ver.id ? "animate-spin" : ""}`}
+                          />
+                          Kiểm tra lại theo quy tắc mới
+                        </button>
+                      )}
                     <button
                       type="button"
                       onClick={() => onDownload?.(ver, "docx")}
@@ -426,6 +554,16 @@ export default function VersionHistory({
         evidenceCode={evidence.code}
         comparison={comparisonResult}
         onClose={() => setComparisonResult(null)}
+      />
+
+      <FormatReportDrawer
+        open={Boolean(reportVersion)}
+        evidenceCode={evidence.code}
+        version={reportVersion}
+        activeRuleSetVersion={activeRuleSetVersion}
+        rechecking={Boolean(reportVersion && recheckingId === reportVersion.id)}
+        onRecheck={handleRecheckVersion}
+        onClose={() => setReportVersion(null)}
       />
     </div>
   );

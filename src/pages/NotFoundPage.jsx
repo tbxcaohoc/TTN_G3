@@ -39,7 +39,7 @@ export default function NotFoundPage() {
           className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--qems-accent)] rounded-lg hover:bg-[var(--qems-accent-hover)] transition-colors whitespace-nowrap"
         >
           <FileEdit className="w-3.5 h-3.5" />
-          Về Soạn thảo &amp; Dịch
+          Về Soạn thảo
         </button>
       </div>
     </div>
