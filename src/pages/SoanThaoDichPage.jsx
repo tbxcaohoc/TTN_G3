@@ -254,7 +254,9 @@ export default function SoanThaoDichPage() {
               evidence={evidence}
               onCreated={bumpDataVersion}
               onDownload={handleDownload}
+              onPreview={(ver) => setPreviewVersion(ver)}
               onOpenEditor={() => handleTabChange("editor")}
+              onSubmitForApproval={handleSubmitForApproval}
             />
           )}
 

@@ -2045,3 +2045,60 @@ export function applyInstitutionProfileToForm(
   return { nextForm, appliedFields };
 }
 
+/**
+ * Đăng ký phiên bản mới từ trình soạn thảo NĐ 30/2020 vào dữ liệu mock của minh chứng.
+ * @param {Object} params
+ * @param {string} params.evidenceId
+ * @param {string} [params.source]
+ * @param {string} [params.changeNote]
+ * @param {string} [params.contentPreview]
+ * @param {string} [params.actorName]
+ * @param {number} [params.formatScore]
+ * @returns {EvidenceVersionItem | null}
+ */
+export function registerNd30VersionMock({
+  evidenceId,
+  source = "TEMPLATE",
+  changeNote = "Soạn thảo theo NĐ 30/2020/NĐ-CP",
+  contentPreview = "",
+  actorName = "Chuyên viên ĐBCL",
+  formatScore = null,
+}) {
+  const ev = mockEvidences.find((item) => item.id === evidenceId);
+  if (!ev) return null;
+  const nextNo = (ev.versions?.[0]?.versionNo || 0) + 1;
+  const nowIso = new Date().toISOString();
+  const newVer = {
+    id: `ver-${ev.id}-${nextNo}-${Date.now()}`,
+    versionNo: nextNo,
+    languageCode: "vi",
+    status: "DRAFT",
+    source,
+    fileName: `${ev.code}_v${nextNo}.docx`,
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    sizeBytes: 168000 + nextNo * 2048,
+    sha256: computePseudoSha256(`${ev.id}:${nextNo}:${contentPreview.slice(0, 120)}`),
+    createdBy: actorName,
+    createdAt: nowIso,
+    changeNote,
+    contentPreview,
+    formatScore,
+  };
+  ev.versions = [newVer, ...(ev.versions || [])];
+  if (ev.status === "EMPTY" || ev.status === "REJECTED") {
+    ev.status = "DRAFT";
+  }
+  ev.updatedAt = nowIso;
+  appendAudit({
+    action: source === "AUTOFIX" ? "ND30_AUTOFIX" : "GENERATE_FROM_TEMPLATE",
+    actionLabel: source === "AUTOFIX" ? "Tự sửa lỗi an toàn NĐ 30" : "Soạn thảo văn bản NĐ 30",
+    evidenceCode: ev.code,
+    versionNo: nextNo,
+    actorName,
+    oldValues: { previous_version_no: nextNo > 1 ? nextNo - 1 : null },
+    newValues: { version_no: nextNo, source, status: "DRAFT", format_score: formatScore },
+  });
+  return structuredClone(newVer);
+}
+
+

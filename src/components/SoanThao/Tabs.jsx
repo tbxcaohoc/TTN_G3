@@ -2,7 +2,7 @@ import React from "react";
 import { Edit3, FilePlus2, History, Upload } from "lucide-react";
 
 export const SOAN_THAO_TABS = [
-  { id: "template", label: "Tạo từ mẫu", icon: FilePlus2 },
+  { id: "template", label: "Soạn thảo", icon: FilePlus2 },
   { id: "editor", label: "Biên tập", icon: Edit3 },
   { id: "upload", label: "Tải lên từ ngoài", icon: Upload },
   { id: "history", label: "Lịch sử phiên bản", icon: History },

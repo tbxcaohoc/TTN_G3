@@ -15,6 +15,7 @@ const SHORTCUT_GROUPS = [
   {
     group: "Soạn thảo & Giao diện",
     items: [
+      { keys: ["Ctrl", "S"], desc: "Lưu nháp văn bản đang soạn theo NĐ 30" },
       { keys: ["F11"], desc: "Bật / tắt chế độ toàn màn hình ở tab Biên tập" },
       { keys: ["Alt", "D"], desc: "Chuyển đổi chế độ Sáng / Tối" },
       { keys: ["Esc"], desc: "Thoát toàn màn hình, đóng hộp thoại hoặc ngăn kéo" },
