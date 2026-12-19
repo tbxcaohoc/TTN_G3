@@ -239,14 +239,25 @@ export function getEvidenceTreeForSet(standardSetId) {
   return EVIDENCE_TREE_BY_SET[standardSetId] || EVIDENCE_TREE_BY_SET["ssv-moet-2025"];
 }
 
-export function findTreeEvidenceById(evidenceId) {
-  for (const standards of Object.values(EVIDENCE_TREE_BY_SET)) {
+export function findTreeLocationByEvidenceId(evidenceId) {
+  for (const [standardSetId, standards] of Object.entries(EVIDENCE_TREE_BY_SET)) {
     for (const std of standards) {
       for (const crit of std.criteria) {
         const found = crit.evidences.find((e) => e.id === evidenceId);
-        if (found) return found;
+        if (found) {
+          return {
+            standardSetId,
+            standard: std,
+            criterion: crit,
+            evidence: found,
+          };
+        }
       }
     }
   }
   return null;
+}
+
+export function findTreeEvidenceById(evidenceId) {
+  return findTreeLocationByEvidenceId(evidenceId)?.evidence || null;
 }

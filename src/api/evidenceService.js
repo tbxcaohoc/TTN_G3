@@ -1,8 +1,170 @@
 import { apiClient, isMockApiEnabled, isRequestCanceled } from "./client";
 import { CONTEXT_DATA } from "../mock/context";
 import { INITIAL_EVIDENCES, MOCK_TEMPLATES } from "../mock/evidenceData";
-import { findTreeEvidenceById, getEvidenceTreeForSet } from "../mock/evidenceTree";
+import {
+  findTreeEvidenceById,
+  findTreeLocationByEvidenceId,
+  getEvidenceTreeForSet,
+} from "../mock/evidenceTree";
 import { buildExportBlob } from "../utils/documentExport";
+
+// Lưu trữ nhị phân thực tế của các tệp người dùng tải lên từ máy (chế độ mock/static)
+const uploadedFileBlobs = new Map();
+// Các mã minh chứng tạo mới từ giao diện Tải lên để hiển thị trực tiếp trong cấu trúc cây thư mục
+let customTreeEvidences = [];
+
+async function computeRealSha256(file, fallbackSeed) {
+  if (
+    file instanceof Blob &&
+    typeof crypto !== "undefined" &&
+    crypto.subtle &&
+    typeof file.arrayBuffer === "function"
+  ) {
+    try {
+      const buf = await file.arrayBuffer();
+      const digest = await crypto.subtle.digest("SHA-256", buf);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    } catch {
+      // Fallback sang pseudo hash khi môi trường không hỗ trợ Web Crypto
+    }
+  }
+  return computePseudoSha256(fallbackSeed);
+}
+
+export function hasUploadedBlob(versionId) {
+  return Boolean(versionId && uploadedFileBlobs.has(versionId));
+}
+
+export function findEvidenceTreeLocation(evidenceId) {
+  const custom = customTreeEvidences.find((item) => item.node.id === evidenceId);
+  if (custom) {
+    const standards = getEvidenceTreeForSet(custom.standardSetId);
+    const std = standards.find((s) => s.id === custom.standardId);
+    const crit = std?.criteria.find((c) => c.id === custom.criterionId);
+    return {
+      standardSetId: custom.standardSetId,
+      standard: std || { id: custom.standardId, code: custom.standardCode || "", name: "" },
+      criterion: crit || { id: custom.criterionId, code: custom.node.criterion_code || "", name: "" },
+      evidence: custom.node,
+    };
+  }
+  return findTreeLocationByEvidenceId(evidenceId);
+}
+
+/**
+ * Tạo một thư mục mã minh chứng mới trong Tiêu chí được chọn để tải tệp từ ngoài vào.
+ */
+export function createEvidenceNodeInMock({
+  standardSetId = "ssv-moet-2025",
+  programId = "prg-cntt-ud",
+  criterionId,
+  code,
+  title,
+  assigneeName = "Nguyễn Minh Anh",
+}) {
+  const standards = getEvidenceTreeForSet(standardSetId);
+  let targetStd = null;
+  let targetCrit = null;
+  for (const std of standards) {
+    const foundCrit = std.criteria.find((c) => c.id === criterionId);
+    if (foundCrit) {
+      targetStd = std;
+      targetCrit = foundCrit;
+      break;
+    }
+  }
+  if (!targetStd || !targetCrit) {
+    throw new Error("Không tìm thấy Tiêu chí đích trong cây thư mục.");
+  }
+
+  const cleanCode = String(code || "").trim();
+  const cleanTitle = String(title || "").trim();
+  if (!cleanCode) throw new Error("Vui lòng nhập mã minh chứng.");
+  if (!cleanTitle) throw new Error("Vui lòng nhập tên minh chứng.");
+
+  const existingCustom = customTreeEvidences.find(
+    (item) =>
+      item.standardSetId === standardSetId &&
+      item.node.code.toLowerCase() === cleanCode.toLowerCase()
+  );
+  const existingTree = targetCrit.evidences.find(
+    (e) => e.code.toLowerCase() === cleanCode.toLowerCase()
+  );
+  if (existingCustom || existingTree) {
+    throw new Error(`Mã minh chứng "${cleanCode}" đã tồn tại trong bộ chuẩn.`);
+  }
+
+  const id = `ev-custom-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
+  const nowIso = new Date().toISOString();
+  const node = {
+    id,
+    code: cleanCode,
+    title: cleanTitle,
+    assignee_name: assigneeName,
+    status: "EMPTY",
+    criterion_code: targetCrit.code,
+    isCustom: true,
+  };
+
+  customTreeEvidences = [
+    ...customTreeEvidences,
+    {
+      standardSetId,
+      standardId: targetStd.id,
+      standardCode: targetStd.code,
+      criterionId: targetCrit.id,
+      node,
+    },
+  ];
+
+  const base = {
+    id,
+    code: cleanCode,
+    title: cleanTitle,
+    programId,
+    standardSetId,
+    standardId: targetStd.id,
+    standardCode: targetStd.code,
+    criterionId: targetCrit.id,
+    criterionCode: targetCrit.code,
+    requirementCode: `YC-${targetCrit.code}`,
+    isMandatory: true,
+    assigneeName,
+    orgUnitName: "Khoa Công nghệ Thông tin",
+    status: "EMPTY",
+    updatedAt: nowIso,
+    currentVersionId: null,
+    rejectReason: null,
+    versions: [],
+  };
+  const created = {
+    ...base,
+    ...buildDefaultMetadata(base),
+  };
+  mockEvidences = [created, ...mockEvidences];
+
+  appendAudit({
+    action: "CREATE_EVIDENCE",
+    actionLabel: "Tạo mã minh chứng mới trong cây",
+    evidenceCode: cleanCode,
+    actorName: assigneeName,
+    oldValues: {},
+    newValues: {
+      standard: targetStd.code,
+      criterion: targetCrit.code,
+      title: cleanTitle,
+    },
+  });
+
+  return {
+    evidence: structuredClone(created),
+    standard: targetStd,
+    criterion: targetCrit,
+    node,
+  };
+}
 
 /**
  * @typedef {"EMPTY" | "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "SUPERSEDED"} EvidenceStatus
@@ -664,23 +826,58 @@ export async function fetchEvidenceTree(
   if (simulateError) {
     throw new Error("Không thể kết nối máy chủ QEMS để tải cây minh chứng.");
   }
-  const standards = getEvidenceTreeForSet(standardSetId);
+  const resolvedSetId = standardSetId || "ssv-moet-2025";
+  const standards = getEvidenceTreeForSet(resolvedSetId);
   return standards.map((std) => ({
     ...std,
-    criteria: std.criteria.map((crit) => ({
-      ...crit,
-      evidences: crit.evidences.map((item) => {
-        const live = mockEvidences.find((ev) => ev.id === item.id);
-        return live
-          ? {
+    criteria: std.criteria.map((crit) => {
+      const addedNodes = customTreeEvidences
+        .filter(
+          (entry) =>
+            entry.standardSetId === resolvedSetId && entry.criterionId === crit.id
+        )
+        .map((entry) => entry.node);
+      const mergedEvidences = [...crit.evidences, ...addedNodes];
+      return {
+        ...crit,
+        evidences: mergedEvidences.map((item) => {
+          const live = mockEvidences.find((ev) => ev.id === item.id);
+          if (!live) {
+            return {
               ...item,
-              title: live.title,
-              assignee_name: live.assigneeName,
-              status: live.status,
-            }
-          : item;
-      }),
-    })),
+              versions: [],
+              fileCount: 0,
+              uploadedCount: 0,
+              hasUploaded: false,
+            };
+          }
+          const lightVersions = (live.versions || []).map((v) => ({
+            id: v.id,
+            versionNo: v.versionNo,
+            fileName: v.fileName,
+            mimeType: v.mimeType,
+            sizeBytes: v.sizeBytes,
+            source: v.source,
+            status: v.status,
+            languageCode: v.languageCode,
+            createdAt: v.createdAt,
+            createdBy: v.createdBy,
+            isUploadedBinary: uploadedFileBlobs.has(v.id),
+          }));
+          const uploadedCount = lightVersions.filter((v) => v.source === "UPLOAD").length;
+          return {
+            ...item,
+            title: live.title,
+            assignee_name: live.assigneeName,
+            status: live.status,
+            versions: lightVersions,
+            fileCount: lightVersions.length,
+            uploadedCount,
+            hasUploaded: uploadedCount > 0,
+          };
+        }),
+      };
+    }),
   }));
 }
 
@@ -1049,18 +1246,31 @@ export async function uploadExternalFile(
   if ((fileSize || 0) > 50 * 1024 * 1024) {
     throw new Error("Dung lượng tập tin vượt quá giới hạn tối đa 50 MB.");
   }
-  const ev = mockEvidences.find((item) => item.id === evidenceId);
+  let ev = mockEvidences.find((item) => item.id === evidenceId);
+  const loc = findEvidenceTreeLocation(evidenceId);
+  if (!ev && loc?.evidence) {
+    ev = ensureMockEvidence(loc.evidence, loc.standardSetId);
+  }
   if (!ev) throw new Error("Không tìm thấy minh chứng đích.");
 
   const sha256 =
-    forcedSha256 || computePseudoSha256(`${fileName}:${fileSize}:${Date.now()}`);
-  const duplicateVer = ev.versions.find((v) => v.sha256 === sha256) || null;
+    forcedSha256 ||
+    (await computeRealSha256(file, `${fileName}:${fileSize}:${Date.now()}`));
+  const duplicateVer = (ev.versions || []).find((v) => v.sha256 === sha256) || null;
 
-  const nextNo = (ev.versions[0]?.versionNo || 0) + 1;
+  const nextNo = (ev.versions?.[0]?.versionNo || 0) + 1;
   const nowIso = new Date().toISOString();
   const isPdf = lower.endsWith(".pdf");
+  const verId = `ver-${ev.id}-${nextNo}-${Date.now()}`;
+  const actualSize =
+    file instanceof Blob && file.size > 0 ? file.size : fileSize || 204800;
+
+  if (file instanceof Blob) {
+    uploadedFileBlobs.set(verId, file);
+  }
+
   const newVer = {
-    id: `ver-${ev.id}-${nextNo}-${Date.now()}`,
+    id: verId,
     versionNo: nextNo,
     languageCode: languageCode || "vi",
     status: "DRAFT",
@@ -1069,14 +1279,15 @@ export async function uploadExternalFile(
     mimeType: isPdf
       ? "application/pdf"
       : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    sizeBytes: fileSize || 204800,
+    sizeBytes: actualSize,
     sha256,
     createdBy: actorName,
     createdAt: nowIso,
     changeNote: changeNote || `Tải lên tập tin ngoài (${fileName})`,
     contentPreview: `Tập tin tải lên ngoài: ${fileName}\nNgôn ngữ: ${(languageCode || "vi").toUpperCase()}\nSHA-256: ${sha256}\nGhi chú: ${changeNote || "Không có"}`,
+    isUploadedBinary: file instanceof Blob,
   };
-  ev.versions = [newVer, ...ev.versions];
+  ev.versions = [newVer, ...(ev.versions || [])];
   if (ev.status === "EMPTY" || ev.status === "REJECTED") {
     ev.status = "DRAFT";
   }
@@ -1099,6 +1310,8 @@ export async function uploadExternalFile(
     evidence: structuredClone(ev),
     version: newVer,
     duplicateOfVersionNo: duplicateVer ? duplicateVer.versionNo : null,
+    standardId: loc?.standard?.id || ev.standardId || null,
+    criterionId: loc?.criterion?.id || ev.criterionId || null,
   };
 }
 
@@ -1184,26 +1397,33 @@ export async function downloadEvidenceVersion(
   }
 
   await delay(100, options.signal);
-  let resolvedDraft = nd30Draft;
-  if (!resolvedDraft && versionId) {
-    for (const ev of mockEvidences) {
-      const matched = ev.versions?.find((v) => v.id === versionId);
-      if (matched?.nd30Draft) {
-        resolvedDraft = matched.nd30Draft;
-        break;
+  // Nếu phiên bản là tệp gốc do người dùng tải lên từ máy, trả về đúng nhị phân gốc
+  const rawUploaded = versionId ? uploadedFileBlobs.get(versionId) : null;
+  let blob;
+  if (rawUploaded instanceof Blob) {
+    blob = rawUploaded;
+  } else {
+    let resolvedDraft = nd30Draft;
+    if (!resolvedDraft && versionId) {
+      for (const ev of mockEvidences) {
+        const matched = ev.versions?.find((v) => v.id === versionId);
+        if (matched?.nd30Draft) {
+          resolvedDraft = matched.nd30Draft;
+          break;
+        }
       }
     }
+    blob = await buildExportBlob({
+      format: ext,
+      draft: resolvedDraft,
+      contentText: contentPreview,
+      title,
+      evidenceCode,
+      versionNo,
+      languageCode,
+      sha256,
+    });
   }
-  const blob = await buildExportBlob({
-    format: ext,
-    draft: resolvedDraft,
-    contentText: contentPreview,
-    title,
-    evidenceCode,
-    versionNo,
-    languageCode,
-    sha256,
-  });
   triggerFileBlobDownload(resolvedName, blob);
   if (evidenceCode) {
     appendAudit({
@@ -1237,6 +1457,29 @@ export async function previewEvidenceVersion(versionId, options = {}) {
   }
 
   await delay(80, options.signal);
+  const uploadedBlob = versionId ? uploadedFileBlobs.get(versionId) : null;
+  if (uploadedBlob instanceof Blob) {
+    const isPdf =
+      uploadedBlob.type === "application/pdf" ||
+      (uploadedBlob.name || "").toLowerCase().endsWith(".pdf");
+    if (isPdf) {
+      const pdfBlob =
+        uploadedBlob.type === "application/pdf"
+          ? uploadedBlob
+          : new Blob([uploadedBlob], { type: "application/pdf" });
+      return {
+        blobUrl: URL.createObjectURL(pdfBlob),
+        mimeType: "application/pdf",
+        isUploadedBinary: true,
+      };
+    }
+    return {
+      blobUrl: null,
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      isUploadedBinary: true,
+    };
+  }
   for (const ev of mockEvidences) {
     const ver = ev.versions?.find((v) => v.id === versionId);
     if (ver) {

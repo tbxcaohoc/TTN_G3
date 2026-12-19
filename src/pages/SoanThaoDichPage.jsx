@@ -5,6 +5,7 @@ import {
   evaluateSubmitGateForVersion,
   fetchEvidenceById,
   fetchNd30RulesConfig,
+  hasUploadedBlob,
   isRequestCanceled,
   replaceEvidence,
   submitForApproval,
@@ -30,6 +31,8 @@ export default function SoanThaoDichPage() {
   const activeTab = VALID_TABS.has(rawTab) ? rawTab : "template";
 
   const selectedEvidenceId = useSelectionStore((s) => s.selectedEvidenceId);
+  const pendingPreviewVersionId = useSelectionStore((s) => s.pendingPreviewVersionId);
+  const clearPendingPreviewVersion = useSelectionStore((s) => s.clearPendingPreviewVersion);
   const currentRole = useAuthStore((s) => s.currentRole);
   const dataVersion = useQemsStore((s) => s.dataVersion);
   const bumpDataVersion = useQemsStore((s) => s.bumpDataVersion);
@@ -139,10 +142,32 @@ export default function SoanThaoDichPage() {
     return () => window.removeEventListener("keydown", handleF11);
   }, [activeTab, toggleEditorFullscreen]);
 
+  useEffect(() => {
+    if (!pendingPreviewVersionId || !evidence?.versions?.length) return;
+    const matched = evidence.versions.find((v) => v.id === pendingPreviewVersionId);
+    if (matched) {
+      setPreviewVersion(matched);
+      clearPendingPreviewVersion();
+    }
+  }, [pendingPreviewVersionId, evidence, clearPendingPreviewVersion]);
+
   const handleDownload = async (version, format = "docx") => {
     if (!evidence || !version) return;
-    const ext = format === "pdf" ? "pdf" : "docx";
-    const fileName = `${evidence.code}_v${version.versionNo}.${ext}`;
+    const isPreservedUpload =
+      version.source === "UPLOAD" &&
+      (version.isUploadedBinary || hasUploadedBlob(version.id)) &&
+      Boolean(version.fileName);
+    const isUploadedPdf = String(version.fileName || "").toLowerCase().endsWith(".pdf");
+    const ext = isPreservedUpload
+      ? isUploadedPdf
+        ? "pdf"
+        : "docx"
+      : format === "pdf"
+        ? "pdf"
+        : "docx";
+    const fileName = isPreservedUpload
+      ? version.fileName
+      : `${evidence.code}_v${version.versionNo}.${ext}`;
     try {
       await downloadEvidenceVersion({
         versionId: version.id,
@@ -336,6 +361,8 @@ export default function SoanThaoDichPage() {
             <UploadExternal
               evidence={evidence}
               onUploaded={bumpDataVersion}
+              onPreview={(ver) => setPreviewVersion(ver)}
+              onDownload={handleDownload}
             />
           )}
 

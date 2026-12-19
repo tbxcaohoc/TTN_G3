@@ -82,8 +82,11 @@ describe("QEMS v7 — Bộ kiểm thử module quản lý minh chứng", () => {
     });
     useSelectionStore.setState({
       selectedEvidenceId: "ev-1",
+      selectedVersionId: null,
+      pendingPreviewVersionId: null,
       expandedStandards: { "std-H-1": true, "std-H-2": true },
       expandedCriteria: { "crit-H-1-1": true, "crit-H-2-1": true },
+      expandedEvidences: {},
       statusFilter: "ALL",
       searchInput: "",
     });
@@ -428,5 +431,138 @@ describe("QEMS v7 — Bộ kiểm thử module quản lý minh chứng", () => {
       );
     });
     expect(await screen.findByText("A1.01.01.01")).toBeInTheDocument();
+  });
+
+  it("7. Cây minh chứng hiển thị tệp tải lên cấp 4, tìm kiếm theo tên tệp và mở xem trước khi nhấn", async () => {
+    const user = userEvent.setup();
+    const treeWithUploadedFile = [
+      {
+        id: "std-H-1",
+        code: "TC 1",
+        name: "Tầm nhìn, sứ mạng và văn hóa",
+        criteria: [
+          {
+            id: "crit-H-1-1",
+            code: "1.1",
+            name: "Tuyên bố tầm nhìn và sứ mạng",
+            evidences: [
+              {
+                id: "ev-1",
+                code: "H1.01.01.01",
+                title: "Quyết định ban hành tầm nhìn sứ mạng",
+                status: "DRAFT",
+                assignee_name: "Nguyễn Minh Anh",
+                fileCount: 1,
+                uploadedCount: 1,
+                hasUploaded: true,
+                versions: [
+                  {
+                    id: "ver-up-1",
+                    versionNo: 2,
+                    fileName: "Minh_chung_scan_dau_do.pdf",
+                    mimeType: "application/pdf",
+                    sizeBytes: 512000,
+                    source: "UPLOAD",
+                    status: "DRAFT",
+                    languageCode: "vi",
+                    createdBy: "Nguyễn Minh Anh",
+                    isUploadedBinary: true,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    vi.spyOn(evidenceService, "fetchEvidenceTree").mockResolvedValue(
+      treeWithUploadedFile as evidenceService.StandardTreeNode[]
+    );
+
+    render(
+      <MemoryRouter>
+        <EvidenceTree searchInputRef={null} onToggle={noop} onCloseDrawer={noop} />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("H1.01.01.01")).toBeInTheDocument();
+    // Mặc định nhánh tệp đang đóng -> chưa hiển thị tên tệp
+    expect(screen.queryByText("Minh_chung_scan_dau_do.pdf")).not.toBeInTheDocument();
+
+    // Bấm nút mở rộng tệp của H1.01.01.01
+    await user.click(screen.getByRole("button", { name: /Mở rộng tệp của H1\.01\.01\.01/i }));
+    const fileItem = await screen.findByText("Minh_chung_scan_dau_do.pdf");
+    expect(fileItem).toBeInTheDocument();
+
+    // Bấm trực tiếp vào tệp -> đặt selectedVersionId và pendingPreviewVersionId
+    await user.click(fileItem);
+    expect(useSelectionStore.getState().selectedVersionId).toBe("ver-up-1");
+    expect(useSelectionStore.getState().pendingPreviewVersionId).toBe("ver-up-1");
+
+    // Đóng nhánh rồi tìm kiếm theo tên tệp -> tự động mở nhánh cha và tô sáng tệp
+    useSelectionStore.setState({ expandedEvidences: {} });
+    const searchInput = screen.getByLabelText("Tìm nhanh mã hoặc tên minh chứng");
+    await user.type(searchInput, "dau_do");
+    await waitFor(
+      () => {
+        expect(screen.getByText("dau_do")).toBeInTheDocument();
+      },
+      { timeout: 1500 }
+    );
+  });
+
+  it("8. UploadExternal tải tệp hợp lệ và tự động mở nhánh trên cây thư mục", async () => {
+    const user = userEvent.setup();
+    const onUploaded = vi.fn();
+    vi.spyOn(evidenceService, "uploadExternalFile").mockResolvedValue({
+      evidence: undefined,
+      version: {
+        id: "ver-new-up-9",
+        versionNo: 3,
+        fileName: "Quyet_dinh_2026.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 20480,
+        source: "UPLOAD",
+        status: "DRAFT",
+        languageCode: "vi",
+        sha256: "deadbeef",
+        createdBy: "Quản trị viên",
+        createdAt: "2026-12-18T08:00:00Z",
+      },
+      duplicateOfVersionNo: null,
+      standardId: "std-H-1",
+      criterionId: "crit-H-1-1",
+    } as never);
+
+    const { container } = render(
+      <UploadExternal
+        evidence={{
+          id: "ev-1",
+          code: "H1.01.01.01",
+          standardId: "std-H-1",
+          criterionId: "crit-H-1-1",
+          versions: [],
+        }}
+        onUploaded={onUploaded}
+      />
+    );
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const validPdf = new File(["%PDF-1.4 demo"], "Quyet_dinh_2026.pdf", {
+      type: "application/pdf",
+    });
+    fireEvent.change(fileInput, { target: { files: [validPdf] } });
+
+    await user.click(screen.getByRole("button", { name: /^Tải lên$/i }));
+
+    await waitFor(() => {
+      expect(onUploaded).toHaveBeenCalledTimes(1);
+    });
+    expect(useSelectionStore.getState().expandedEvidences["ev-1"]).toBe(true);
+    expect(useSelectionStore.getState().selectedVersionId).toBe("ver-new-up-9");
+    expect(screen.getAllByText(/Quyet_dinh_2026\.pdf/i).length).toBeGreaterThanOrEqual(2);
+    expect(
+      screen.getByRole("button", { name: /Hiện trên cây thư mục/i })
+    ).toBeInTheDocument();
   });
 });

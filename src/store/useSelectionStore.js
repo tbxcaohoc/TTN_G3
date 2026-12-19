@@ -4,8 +4,16 @@ export const useSelectionStore = create((set) => ({
   selectedEvidenceId: "ev-1",
   setSelectedEvidenceId: (id) => set({ selectedEvidenceId: id }),
 
+  selectedVersionId: null,
+  setSelectedVersionId: (versionId) => set({ selectedVersionId: versionId }),
+
+  pendingPreviewVersionId: null,
+  requestPreviewVersion: (versionId) => set({ pendingPreviewVersionId: versionId }),
+  clearPendingPreviewVersion: () => set({ pendingPreviewVersionId: null }),
+
   expandedStandards: { "std-H-1": true, "std-H-2": true },
   expandedCriteria: { "crit-H-1-1": true, "crit-H-1-2": true },
+  expandedEvidences: {},
 
   toggleStandard: (stdId) =>
     set((s) => ({
@@ -33,20 +41,64 @@ export const useSelectionStore = create((set) => ({
       expandedCriteria: { ...s.expandedCriteria, [critId]: open },
     })),
 
-  expandAll: (standardIds, criterionIds) =>
+  toggleEvidence: (evId) =>
+    set((s) => ({
+      expandedEvidences: {
+        ...s.expandedEvidences,
+        [evId]: !s.expandedEvidences[evId],
+      },
+    })),
+
+  setEvidenceExpanded: (evId, open) =>
+    set((s) => ({
+      expandedEvidences: { ...s.expandedEvidences, [evId]: open },
+    })),
+
+  revealEvidenceInTree: ({
+    standardId,
+    criterionId,
+    evidenceId,
+    versionId = null,
+    resetFilter = false,
+  }) =>
+    set((s) => ({
+      selectedEvidenceId: evidenceId || s.selectedEvidenceId,
+      selectedVersionId: versionId ?? s.selectedVersionId,
+      expandedStandards: standardId
+        ? { ...s.expandedStandards, [standardId]: true }
+        : s.expandedStandards,
+      expandedCriteria: criterionId
+        ? { ...s.expandedCriteria, [criterionId]: true }
+        : s.expandedCriteria,
+      expandedEvidences: evidenceId
+        ? { ...s.expandedEvidences, [evidenceId]: true }
+        : s.expandedEvidences,
+      ...(resetFilter ? { statusFilter: "ALL", searchInput: "" } : {}),
+    })),
+
+  expandAll: (standardIds, criterionIds, evidenceIds = []) =>
     set(() => {
       const nextStd = {};
       const nextCrit = {};
+      const nextEv = {};
       standardIds.forEach((id) => {
         nextStd[id] = true;
       });
       criterionIds.forEach((id) => {
         nextCrit[id] = true;
       });
-      return { expandedStandards: nextStd, expandedCriteria: nextCrit };
+      evidenceIds.forEach((id) => {
+        nextEv[id] = true;
+      });
+      return {
+        expandedStandards: nextStd,
+        expandedCriteria: nextCrit,
+        expandedEvidences: nextEv,
+      };
     }),
 
-  collapseAll: () => set({ expandedStandards: {}, expandedCriteria: {} }),
+  collapseAll: () =>
+    set({ expandedStandards: {}, expandedCriteria: {}, expandedEvidences: {} }),
 
   statusFilter: "ALL",
   setStatusFilter: (statusFilter) => set({ statusFilter }),

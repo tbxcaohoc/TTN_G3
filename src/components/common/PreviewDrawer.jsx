@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Download, FileText, Hash, User, X } from "lucide-react";
 import { isMockApiEnabled } from "../../api/client";
-import { isRequestCanceled, previewEvidenceVersion } from "../../api/evidenceService";
+import {
+  hasUploadedBlob,
+  isRequestCanceled,
+  previewEvidenceVersion,
+} from "../../api/evidenceService";
 import StatusBadge from "./StatusBadge";
 
 function formatBytes(bytes) {
@@ -40,6 +44,7 @@ export function triggerBlobDownload(filename, blobOrText) {
 
 export default function PreviewDrawer({ open, evidence, version, onClose, onDownload }) {
   const [pdfBlobUrl, setPdfBlobUrl] = useState(null);
+  const [isUploadedBinary, setIsUploadedBinary] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
 
   useEffect(() => {
@@ -49,9 +54,19 @@ export default function PreviewDrawer({ open, evidence, version, onClose, onDown
     return () => window.removeEventListener("qems:escape", handleEsc);
   }, [open, onClose]);
 
+  const shouldLoadBinaryPreview = Boolean(
+    open &&
+      version?.id &&
+      (!isMockApiEnabled() ||
+        version.source === "UPLOAD" ||
+        version.isUploadedBinary ||
+        hasUploadedBlob(version.id))
+  );
+
   useEffect(() => {
-    if (!open || !version?.id || isMockApiEnabled()) {
+    if (!shouldLoadBinaryPreview) {
       setPdfBlobUrl(null);
+      setIsUploadedBinary(false);
       setLoadingPreview(false);
       return undefined;
     }
@@ -66,10 +81,12 @@ export default function PreviewDrawer({ open, evidence, version, onClose, onDown
         }
         createdUrl = res?.blobUrl || null;
         setPdfBlobUrl(createdUrl);
+        setIsUploadedBinary(Boolean(res?.isUploadedBinary));
       })
       .catch((err) => {
         if (!isRequestCanceled(err)) {
           setPdfBlobUrl(null);
+          setIsUploadedBinary(false);
         }
       })
       .finally(() => {
@@ -80,9 +97,15 @@ export default function PreviewDrawer({ open, evidence, version, onClose, onDown
       controller.abort();
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [open, version?.id]);
+  }, [shouldLoadBinaryPreview, version?.id]);
 
   if (!open || !version || !evidence) return null;
+
+  const isPdfFile =
+    version.mimeType === "application/pdf" ||
+    String(version.fileName || "").toLowerCase().endsWith(".pdf");
+  const isPreservedUpload =
+    version.source === "UPLOAD" && (isUploadedBinary || hasUploadedBlob(version.id));
 
   return (
     <div
@@ -161,7 +184,13 @@ export default function PreviewDrawer({ open, evidence, version, onClose, onDown
             <div className="flex items-center justify-between pb-4 mb-5 border-b border-[var(--qems-border)]">
               <div className="flex items-center gap-2 text-xs text-[var(--qems-text-muted)]">
                 <FileText className="w-4 h-4 text-[var(--qems-accent)]" />
-                <span>Bản xem trước PDF trực tuyến (LibreOffice Cache)</span>
+                <span>
+                  {isPreservedUpload
+                    ? isPdfFile
+                      ? "Tệp PDF gốc tải lên từ ngoài"
+                      : "Tệp Word (.docx) gốc tải lên từ ngoài"
+                    : "Bản xem trước PDF trực tuyến (LibreOffice Cache)"}
+                </span>
               </div>
               <span className="font-mono text-xs text-[var(--qems-text-muted)]">
                 {evidence.code}_v{version.versionNo}
@@ -169,13 +198,38 @@ export default function PreviewDrawer({ open, evidence, version, onClose, onDown
             </div>
 
             {loadingPreview ? (
-              <p className="text-xs text-[var(--qems-text-muted)]">Đang tải bản xem trước PDF...</p>
+              <p className="text-xs text-[var(--qems-text-muted)]">Đang tải bản xem trước...</p>
             ) : pdfBlobUrl ? (
               <iframe
                 src={pdfBlobUrl}
                 title={`Xem trước ${evidence.code} v${version.versionNo}`}
                 className="w-full h-[520px] rounded border border-[var(--qems-border)]"
               />
+            ) : isPreservedUpload && !isPdfFile ? (
+              <div className="py-10 text-center space-y-3">
+                <div className="w-12 h-12 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center mx-auto">
+                  <FileText className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-semibold text-[var(--qems-text-primary)] break-all">
+                  {version.fileName}
+                </p>
+                <p className="text-xs text-[var(--qems-text-muted)] max-w-md mx-auto leading-relaxed">
+                  Tệp Word (.docx) gốc được bảo toàn nguyên vẹn ({formatBytes(version.sizeBytes)}). Trình duyệt không hiển thị trực tiếp định dạng DOCX — vui lòng tải tệp gốc về máy để mở bằng Microsoft Word.
+                </p>
+                {version.sha256 && (
+                  <p className="text-[11px] font-mono text-[var(--qems-text-muted)] break-all max-w-md mx-auto">
+                    SHA-256: {version.sha256}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onDownload?.(version, "docx")}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--qems-accent)] rounded-lg hover:bg-[var(--qems-accent-hover)] transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Tải tệp gốc ({version.fileName})
+                </button>
+              </div>
             ) : (
               <div className="whitespace-pre-wrap text-sm leading-7 text-[var(--qems-text-primary)]">
                 {version.contentPreview ||
@@ -198,22 +252,35 @@ export default function PreviewDrawer({ open, evidence, version, onClose, onDown
             Nhấn <kbd className="font-mono px-1.5 py-0.5 rounded bg-[var(--qems-bg-subtle)] border border-[var(--qems-border)]">Esc</kbd> để đóng
           </span>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onDownload?.(version, "docx")}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg hover:bg-[var(--qems-bg-hover)] transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Tải DOCX
-            </button>
-            <button
-              type="button"
-              onClick={() => onDownload?.(version, "pdf")}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[var(--qems-accent)] rounded-lg hover:bg-[var(--qems-accent-hover)] transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Tải PDF
-            </button>
+            {isPreservedUpload ? (
+              <button
+                type="button"
+                onClick={() => onDownload?.(version, isPdfFile ? "pdf" : "docx")}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[var(--qems-accent)] rounded-lg hover:bg-[var(--qems-accent-hover)] transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Tải tệp gốc
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onDownload?.(version, "docx")}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg hover:bg-[var(--qems-bg-hover)] transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Tải DOCX
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDownload?.(version, "pdf")}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[var(--qems-accent)] rounded-lg hover:bg-[var(--qems-accent-hover)] transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Tải PDF
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
