@@ -35,7 +35,7 @@ export function triggerBlobDownload(filename, blobOrText) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 export default function PreviewDrawer({ open, evidence, version, onClose, onDownload }) {

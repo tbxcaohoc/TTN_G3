@@ -550,7 +550,7 @@ function triggerFileBlobDownload(filename, blobOrText) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 export { isRequestCanceled };

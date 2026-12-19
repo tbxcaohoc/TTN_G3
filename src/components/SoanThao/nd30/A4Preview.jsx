@@ -340,7 +340,8 @@ export default function A4Preview({
                   )}
 
                   {/* Dòng lệnh "QUYẾT ĐỊNH:" cho văn bản Quyết định (sau căn cứ, trước Điều 1) */}
-                  {meta.code === "QD" &&
+                  {(meta.code === "QD" ||
+                    /^QUYẾT\s+ĐỊNH$/i.test(String(draft?.tenLoai || "").trim())) &&
                     !/^QUYẾT\s+ĐỊNH\s*:?\s*$/i.test(String(blocks[0]?.text || "").trim()) && (
                       <div
                         data-zone="8"

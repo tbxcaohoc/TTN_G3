@@ -520,14 +520,14 @@ export default function StepCompose({
                     value={draft.ngayBanHanh}
                     onChange={(e) => updateField("ngayBanHanh", e.target.value)}
                     placeholder="dd/mm/yyyy hoặc yyyy-mm-dd"
-                    className="flex-1 h-9 px-3 font-mono text-xs bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)] border border-[var(--qems-border)] rounded-lg"
+                    className="flex-1 min-w-0 h-9 px-3 font-mono text-xs bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)] border border-[var(--qems-border)] rounded-lg"
                   />
                   <input
                     type="date"
                     aria-label="Chọn ngày trên lịch"
                     value={parsedDate?.iso || ""}
                     onChange={(e) => updateField("ngayBanHanh", e.target.value)}
-                    className="w-9 h-9 px-1.5 text-xs bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)] border border-[var(--qems-border)] rounded-lg"
+                    className="w-9 shrink-0 h-9 px-1.5 text-xs bg-[var(--qems-bg-surface)] text-[var(--qems-text-primary)] border border-[var(--qems-border)] rounded-lg"
                   />
                 </div>
                 <p className="text-[11px] text-[var(--qems-text-muted)] mt-1 italic">

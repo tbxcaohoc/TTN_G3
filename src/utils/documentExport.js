@@ -92,15 +92,23 @@ function formatSoKyHieuLocal(so, kyHieu) {
 }
 
 function normalizeCanCuLines(canCu) {
-  const clean = (canCu || []).map((x) => sanitizeText(x).trim()).filter(Boolean);
+  const list = Array.isArray(canCu)
+    ? canCu
+    : typeof canCu === "string"
+    ? canCu.split(/\r?\n/)
+    : [];
+  const clean = list.map((x) => sanitizeText(x).trim()).filter(Boolean);
   return clean.map((line, idx) => {
     const stripped = line.replace(/[;,.]+$/, "");
     return `${stripped}${idx === clean.length - 1 ? "," : ";"}`;
   });
 }
 
-function shouldInsertDecisionCommand(docType, noiDung) {
-  if (String(docType || "").toUpperCase() !== "QD") return false;
+function shouldInsertDecisionCommand(docType, noiDung, tenLoai = "") {
+  const isDecision =
+    String(docType || "").toUpperCase() === "QD" ||
+    /^QUYẾT\s+ĐỊNH$/i.test(String(tenLoai || "").trim());
+  if (!isDecision) return false;
   const first = (noiDung || [])[0];
   if (!first || first.type === "table") return true;
   return !QUYET_DINH_LINE_RE.test(String(first.text || "").trim());
@@ -162,7 +170,7 @@ function buildNormalizedModel({
       isCongVan: docType === "CV",
       kinhGui: sanitizeText(draft.kinhGui ?? draft.kinh_gui ?? "").trim(),
       canCu,
-      hasDecisionCommand: shouldInsertDecisionCommand(docType, noiDung),
+      hasDecisionCommand: shouldInsertDecisionCommand(docType, noiDung, tenLoai),
       noiDung,
       noiNhan,
       quyenHanKy: sanitizeText(draft.quyenHanKy ?? draft.quyen_han_ky ?? "").trim(),
@@ -269,7 +277,7 @@ function createZipBytes(entries) {
     const lv = new DataView(localHeader.buffer);
     lv.setUint32(0, 0x04034b50, true);
     lv.setUint16(4, 20, true); // version needed
-    lv.setUint16(6, 0x0800, true); // UTF-8 flag
+    lv.setUint16(6, 0, true); // pure ASCII entry names
     lv.setUint16(8, 0, true); // STORE (no compression, universally compatible)
     lv.setUint16(10, 0, true); // mod time
     lv.setUint16(12, 0x5521, true); // mod date
@@ -286,7 +294,7 @@ function createZipBytes(entries) {
     cv.setUint32(0, 0x02014b50, true);
     cv.setUint16(4, 20, true); // version made by
     cv.setUint16(6, 20, true); // version needed
-    cv.setUint16(8, 0x0800, true); // UTF-8 flag
+    cv.setUint16(8, 0, true); // pure ASCII entry names
     cv.setUint16(10, 0, true); // STORE
     cv.setUint16(12, 0, true);
     cv.setUint16(14, 0x5521, true);
@@ -349,28 +357,28 @@ function xmlParagraph(
   else if (firstLineMm > 0) indAttrs.push(`w:firstLine="${mmToTwip(firstLineMm)}"`);
   const lineTwip = Math.round(lineSpacing * 240);
 
-  return `<w:p><w:pPr><w:jc w:val="${jcVal}"/>${
+  // Strict ECMA-376 CT_PPr order: keepNext -> pBdr -> spacing -> ind -> jc
+  return `<w:p><w:pPr>${
     keepWithNext ? "<w:keepNext/>" : ""
   }<w:spacing w:before="${ptToTwip(spaceBeforePt)}" w:after="${ptToTwip(
     spaceAfterPt
   )}" w:line="${lineTwip}" w:lineRule="auto"/>${
     indAttrs.length ? `<w:ind ${indAttrs.join(" ")}/>` : ""
-  }</w:pPr>${runsXml}</w:p>`;
+  }<w:jc w:val="${jcVal}"/></w:pPr>${runsXml}</w:p>`;
 }
 
-function xmlUnderlineBar(ratio = 0.4, spaceAfterPt = 4) {
-  const marginPct = Math.round(((1 - ratio) / 2) * 5000);
-  const wPct = Math.round(ratio * 5000);
-  return `<w:tbl><w:tblPr><w:jc w:val="center"/><w:tblW w:w="${wPct}" w:type="pct"/><w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="${marginPct || 1200}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="pct"/><w:tcMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tcMar></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p></w:tc></w:tr></w:tbl>${xmlParagraph(
-    "",
-    { spaceBeforePt: 0, spaceAfterPt, lineSpacing: 0.25 }
-  )}`;
+function xmlUnderlineBar(ratio = 0.4, spaceAfterPt = 4, containerWidthMm = 160) {
+  const indentTwip = Math.max(0, mmToTwip((containerWidthMm * (1 - ratio)) / 2));
+  return `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="000000"/></w:pBdr><w:spacing w:before="0" w:after="${ptToTwip(
+    spaceAfterPt
+  )}" w:line="40" w:lineRule="exact"/><w:ind w:left="${indentTwip}" w:right="${indentTwip}"/><w:jc w:val="center"/></w:pPr></w:p>`;
 }
 
 function xmlBorderlessTwoColTable(leftXml, rightXml, leftWidthMm, rightWidthMm, { cantSplit = false } = {}) {
   const leftW = mmToTwip(leftWidthMm);
   const rightW = mmToTwip(rightWidthMm);
-  return `<w:tbl><w:tblPr><w:tblW w:w="${leftW + rightW}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="${leftW}"/><w:gridCol w:w="${rightW}"/></w:tblGrid><w:tr>${
+  // Strict ECMA-376 CT_TblPrBase order: tblW -> tblBorders -> tblLayout
+  return `<w:tbl><w:tblPr><w:tblW w:w="${leftW + rightW}" w:type="dxa"/><w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="${leftW}"/><w:gridCol w:w="${rightW}"/></w:tblGrid><w:tr>${
     cantSplit ? "<w:trPr><w:cantSplit/></w:trPr>" : ""
   }<w:tc><w:tcPr><w:tcW w:w="${leftW}" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>${leftXml}</w:tc><w:tc><w:tcPr><w:tcW w:w="${rightW}" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>${rightXml}</w:tc></w:tr></w:tbl>`;
 }
@@ -397,7 +405,8 @@ function xmlDataTable(rows, hasHeader = true, totalWidthMm = 160) {
     })
     .join("");
 
-  return `<w:tbl><w:tblPr><w:tblW w:w="${colW * colCount}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tblBorders></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${trs}</w:tbl>${xmlParagraph(
+  // Strict ECMA-376 CT_TblPrBase order: tblW -> tblBorders -> tblLayout
+  return `<w:tbl><w:tblPr><w:tblW w:w="${colW * colCount}" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${trs}</w:tbl>${xmlParagraph(
     "",
     { spaceBeforePt: 0, spaceAfterPt: 4, lineSpacing: 0.5 }
   )}`;
@@ -433,6 +442,8 @@ function buildDocxBodyXmlFromModel(model) {
   if (model.isStructured) {
     // 1. Header 2-col table (Cơ quan + Số ký hiệu | Quốc hiệu + Tiêu ngữ + Ngày)
     const leftParas = [];
+    const leftColWidthMm = printableWidthMm * 0.42;
+    const rightColWidthMm = printableWidthMm * 0.58;
     if (model.coQuanChuQuan) {
       leftParas.push(
         xmlParagraph(xmlRun(model.coQuanChuQuan.toUpperCase(), { sizePt: 12, bold: false }), {
@@ -449,7 +460,7 @@ function buildDocxBodyXmlFromModel(model) {
         lineSpacing: 1.05,
       })
     );
-    leftParas.push(xmlUnderlineBar(0.4, 4));
+    leftParas.push(xmlUnderlineBar(0.4, 4, leftColWidthMm));
     leftParas.push(
       xmlParagraph(xmlRun(model.soKyHieu, { sizePt: 13 }), {
         align: "center",
@@ -468,7 +479,7 @@ function buildDocxBodyXmlFromModel(model) {
         spaceAfterPt: 2,
         lineSpacing: 1.05,
       }),
-      xmlUnderlineBar(0.68, 4),
+      xmlUnderlineBar(0.68, 4, rightColWidthMm),
       xmlParagraph(xmlRun(model.diaDanhNgay, { sizePt: 13, italic: true }), {
         align: "center",
         spaceAfterPt: 6,
@@ -480,8 +491,8 @@ function buildDocxBodyXmlFromModel(model) {
       xmlBorderlessTwoColTable(
         leftParas.join(""),
         rightParas.join(""),
-        printableWidthMm * 0.42,
-        printableWidthMm * 0.58
+        leftColWidthMm,
+        rightColWidthMm
       )
     );
     parts.push(xmlParagraph("", { spaceAfterPt: 6, lineSpacing: 0.5 }));
@@ -511,7 +522,7 @@ function buildDocxBodyXmlFromModel(model) {
         )
       );
       if (!model.isCongVan) {
-        parts.push(xmlUnderlineBar(0.38, 6));
+        parts.push(xmlUnderlineBar(0.38, 6, printableWidthMm));
       }
     }
     if (model.kinhGui) {
@@ -743,12 +754,20 @@ export function buildDocxBytes(input) {
   const model = buildNormalizedModel(input);
   const bodyXml = buildDocxBodyXmlFromModel(model);
 
+  const docTitle = escapeXml(
+    model.isStructured ? model.trichYeu || model.tenLoai || "Văn bản" : model.title
+  );
+  const nowIso = new Date().toISOString();
+
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+  <Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>
+  <Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>
   <Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>
   <Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>
 </Types>`;
@@ -756,6 +775,7 @@ export function buildDocxBytes(input) {
   const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
 </Relationships>`;
 
   const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -763,7 +783,35 @@ export function buildDocxBytes(input) {
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
   <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/>
+  <Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>
+  <Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/>
 </Relationships>`;
+
+  const coreXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <dc:title>${docTitle}</dc:title>
+  <dc:creator>QEMS</dc:creator>
+  <dcterms:created xsi:type="dcterms:W3CDTF">${nowIso}</dcterms:created>
+  <dcterms:modified xsi:type="dcterms:W3CDTF">${nowIso}</dcterms:modified>
+</cp:coreProperties>`;
+
+  const settingsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:defaultTabStop w:val="720"/>
+  <w:compat>
+    <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
+  </w:compat>
+</w:settings>`;
+
+  const fontTableXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:fonts xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:font w:name="Times New Roman">
+    <w:panose1 w:val="02020603050405020304"/>
+    <w:charset w:val="00"/>
+    <w:family w:val="roman"/>
+    <w:pitch w:val="variable"/>
+  </w:font>
+</w:fonts>`;
 
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -774,6 +822,7 @@ export function buildDocxBytes(input) {
         <w:color w:val="000000"/>
         <w:sz w:val="28"/>
         <w:szCs w:val="28"/>
+        <w:lang w:val="vi-VN"/>
       </w:rPr>
     </w:rPrDefault>
     <w:pPrDefault>
@@ -807,6 +856,7 @@ export function buildDocxBytes(input) {
   </w:p>
 </w:hdr>`;
 
+  // Strict ECMA-376 CT_SectPr order: headerReference -> pgSz -> pgMar -> titlePg
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <w:body>
@@ -814,13 +864,13 @@ export function buildDocxBytes(input) {
     <w:sectPr>
       <w:headerReference w:type="first" r:id="rId2"/>
       <w:headerReference w:type="default" r:id="rId3"/>
-      <w:titlePg/>
       <w:pgSz w:w="${mmToTwip(A4_WIDTH_MM)}" w:h="${mmToTwip(A4_HEIGHT_MM)}"/>
       <w:pgMar w:top="${mmToTwip(MARGIN_TOP_MM)}" w:right="${mmToTwip(MARGIN_RIGHT_MM)}" w:bottom="${mmToTwip(
     MARGIN_BOTTOM_MM
   )}" w:left="${mmToTwip(MARGIN_LEFT_MM)}" w:header="${mmToTwip(10)}" w:footer="${mmToTwip(
     10
   )}" w:gutter="0"/>
+      <w:titlePg/>
     </w:sectPr>
   </w:body>
 </w:document>`;
@@ -828,8 +878,11 @@ export function buildDocxBytes(input) {
   return createZipBytes([
     { name: "[Content_Types].xml", content: contentTypes },
     { name: "_rels/.rels", content: rootRels },
+    { name: "docProps/core.xml", content: coreXml },
     { name: "word/_rels/document.xml.rels", content: docRels },
     { name: "word/styles.xml", content: stylesXml },
+    { name: "word/settings.xml", content: settingsXml },
+    { name: "word/fontTable.xml", content: fontTableXml },
     { name: "word/header1.xml", content: headerFirstXml },
     { name: "word/header2.xml", content: headerOtherXml },
     { name: "word/document.xml", content: documentXml },
