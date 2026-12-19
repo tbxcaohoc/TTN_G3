@@ -338,6 +338,21 @@ export default function A4Preview({
                       ))}
                     </div>
                   )}
+
+                  {/* Dòng lệnh "QUYẾT ĐỊNH:" cho văn bản Quyết định (sau căn cứ, trước Điều 1) */}
+                  {meta.code === "QD" &&
+                    !/^QUYẾT\s+ĐỊNH\s*:?\s*$/i.test(String(blocks[0]?.text || "").trim()) && (
+                      <div
+                        data-zone="8"
+                        data-location-id="zone-quyet-dinh-cmd"
+                        className={`text-center font-bold uppercase tracking-wide text-[12px] mt-2 mb-2 px-1 ${zoneClass(
+                          [8],
+                          "zone-quyet-dinh-cmd"
+                        )}`}
+                      >
+                        QUYẾT ĐỊNH:
+                      </div>
+                    )}
                 </>
               )}
 
@@ -396,6 +411,18 @@ export default function A4Preview({
 
                   if (block.type === "heading") {
                     const isLevel1 = block.level === 1 || block.kind === "dieu";
+                    const dieuMatch = String(block.text || "").match(/^(Điều\s+\d+\.)\s*(.*)$/i);
+                    if (dieuMatch && dieuMatch[2]) {
+                      return (
+                        <p
+                          key={block.id}
+                          data-location-id={locId}
+                          className={`indent-6 text-justify ${blockHighlightCls}`}
+                        >
+                          <strong className="font-bold">{dieuMatch[1]}</strong> {dieuMatch[2]}
+                        </p>
+                      );
+                    }
                     return (
                       <p
                         key={block.id}

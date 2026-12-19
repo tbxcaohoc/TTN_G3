@@ -156,6 +156,7 @@ export default function SoanThaoDichPage() {
         title: evidence.title,
         languageCode: version.languageCode,
         actorName: currentRole.userName,
+        nd30Draft: version.nd30Draft || null,
       });
       addToast({
         type: "success",

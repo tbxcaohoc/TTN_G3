@@ -4,6 +4,7 @@ import path from 'node:path';
 import express, { Request, Response, NextFunction } from 'express';
 import { createServer as createViteServer } from 'vite';
 import { buildDocxBuffer } from './src/server/docxBuilder';
+import { buildPdfBytes } from './src/utils/documentExport';
 import {
   AuditLogDTO,
   DocumentTemplateDTO,
@@ -362,9 +363,20 @@ function pointCurrentVersion(ev: EvidenceRecord, newVer: EvidenceVersionDTO, act
 }
 
 // Seed initial realistic QEMS v7 records
-function seedInitialData() {
+function loadServerNotoFontBytes() {
+  const fontsDir = path.resolve(process.cwd(), 'public', 'fonts');
+  return {
+    regular: fs.readFileSync(path.join(fontsDir, 'NotoSerif-Regular.ttf')),
+    bold: fs.readFileSync(path.join(fontsDir, 'NotoSerif-Bold.ttf')),
+    italic: fs.readFileSync(path.join(fontsDir, 'NotoSerif-Italic.ttf')),
+    boldItalic: fs.readFileSync(path.join(fontsDir, 'NotoSerif-BoldItalic.ttf')),
+  };
+}
+
+async function seedInitialData() {
   const owner = profiles[0];
   const approver = profiles[1];
+  const serverFonts = loadServerNotoFontBytes();
 
   const seedItems: Array<{
     ev: EvidenceRecord;
@@ -506,7 +518,18 @@ function seedInitialData() {
     evidences.set(item.ev.id, item.ev);
     const isPdf = item.filename.endsWith('.pdf');
     const buf = isPdf
-      ? Buffer.from(`%PDF-1.4\n% QEMS v7 Evidence ${item.ev.code}\n${item.content}\n%%EOF`, 'utf8')
+      ? Buffer.from(
+          await buildPdfBytes(
+            {
+              contentText: item.content,
+              title: item.ev.title,
+              evidenceCode: item.ev.code,
+              versionNo: 1,
+              languageCode: 'vi',
+            },
+            { fontBytes: serverFonts }
+          )
+        )
       : buildDocxBuffer(`${item.ev.code} — ${item.ev.title}`, item.content.split('\n'));
     const mime = isPdf
       ? 'application/pdf'
@@ -557,7 +580,7 @@ function seedInitialData() {
   }
 }
 
-seedInitialData();
+// seedInitialData() runs asynchronously inside startServer()
 
 // --- Auth Middleware ---
 interface AuthedRequest extends Request {
@@ -578,6 +601,7 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
 }
 
 async function startServer() {
+  await seedInitialData();
   const app = express();
   app.use(express.json({ limit: '25mb' }));
 

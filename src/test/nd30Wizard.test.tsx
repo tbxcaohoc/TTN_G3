@@ -68,15 +68,26 @@ describe("Wizard Soạn thảo văn bản NĐ 30/2020/NĐ-CP", () => {
     await user.click(screen.getByRole("button", { name: "Xóa khối 3" }));
 
     const preview = screen.getByTestId("nd30-a4-preview");
+    expect(within(preview).getByText("QUYẾT ĐỊNH:")).toBeInTheDocument();
     expect(within(preview).getByText(/^Điều 1\./)).toBeInTheDocument();
     expect(
-      within(preview).getByText(/^Điều 2\. Trưởng các đơn vị liên quan/)
+      within(preview).getByText(
+        (_, el) =>
+          el?.tagName === "P" &&
+          /^Điều 2\. Trưởng các đơn vị liên quan/.test(el.textContent || "")
+      )
     ).toBeInTheDocument();
     expect(within(preview).queryByText(/^Điều 3\./)).not.toBeInTheDocument();
 
     // Thêm một Điều mới → trở thành Điều 3
     await user.click(screen.getByRole("button", { name: "Điều" }));
-    expect(within(preview).getByText(/^Điều 3\. Nội dung điều mới\./)).toBeInTheDocument();
+    expect(
+      within(preview).getByText(
+        (_, el) =>
+          el?.tagName === "P" &&
+          /^Điều 3\. Nội dung điều mới\./.test(el.textContent || "")
+      )
+    ).toBeInTheDocument();
   });
 
   it("4. Soát lỗi trả điểm 82 → gauge hiển thị loại B và danh sách lỗi", async () => {

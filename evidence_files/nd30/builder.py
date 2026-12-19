@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 import io
+import re
 from typing import Any, Mapping, Optional, Sequence, Union
 
 from docx import Document
@@ -31,6 +32,8 @@ _TWO_DIGIT_WIDTH = 2
 _MAX_PADDED_MONTH = 2
 _EIGHTHS_PER_PT = 8
 _TWIPS_PER_MM = 56.6929133858
+_DIEU_PREFIX_RE = re.compile(r"^(Điều\s+\d+\.)\s*(.*)$", re.IGNORECASE)
+_QUYET_DINH_LINE_RE = re.compile(r"^QUYẾT\s+ĐỊNH\s*:?\s*$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -774,6 +777,43 @@ def _build_can_cu(doc: Document, can_cu_items: Sequence[str], rules: RuleSet) ->
         )
 
 
+def _build_decision_command_line(
+    doc: Document,
+    rules: RuleSet,
+    blocks: Sequence[Union[Block, Mapping[str, Any]]],
+    *,
+    doc_type_rule: Any,
+) -> None:
+    """Chèn dòng 'QUYẾT ĐỊNH:' in hoa, đậm, căn giữa sau phần căn cứ và trước Điều 1."""
+    if getattr(doc_type_rule, "code", "").upper() != "QD":
+        return
+
+    if blocks:
+        first_block = Block.from_dict(blocks[0])
+        if first_block.type != "table" and _QUYET_DINH_LINE_RE.match(first_block.text.strip()):
+            return
+
+    ten_loai_rule = rules.elements["ten_loai"]
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    pf = p.paragraph_format
+    pf.first_line_indent = Mm(_ZERO_BORDER_WIDTH)
+    pf.space_before = Pt(6)
+    pf.space_after = Pt(6)
+    pf.line_spacing = float(rules.elements["noi_dung"].extra["line_spacing"]["default"])
+    pf.keep_with_next = True
+
+    run = p.add_run("QUYẾT ĐỊNH:")
+    _apply_run_style(
+        run,
+        font_name=rules.font.name,
+        color_hex=rules.font.color,
+        size_pt=float(ten_loai_rule.size_pt.default),
+        bold=True,
+        italic=False,
+    )
+
+
 def _compute_proportional_col_widths(
     rows: Sequence[Sequence[str]],
     printable_width_mm: float,
@@ -806,24 +846,52 @@ def _build_body_blocks(
         if block.type == "heading":
             lvl_key = str(block.level) if str(block.level) in heading_levels else "1"
             h_cfg = heading_levels[lvl_key]
+            dieu_match = _DIEU_PREFIX_RE.match(block.text.strip())
             p = doc.add_paragraph()
-            p.alignment = _ALIGN_MAP[block.align or h_cfg["align"]]
-            pf = p.paragraph_format
-            pf.first_line_indent = Mm(float(h_cfg["first_line_indent_mm"]))
-            pf.space_before = Pt(float(h_cfg["space_before_pt"]))
-            pf.space_after = Pt(float(h_cfg["space_after_pt"]))
-            pf.line_spacing = line_spacing
-            pf.keep_with_next = True
+            if dieu_match and dieu_match.group(2):
+                p.alignment = _ALIGN_MAP[block.align or noi_dung_rule.align]
+                pf = p.paragraph_format
+                pf.first_line_indent = Mm(float(h_cfg["first_line_indent_mm"]))
+                pf.space_before = Pt(float(h_cfg["space_before_pt"]))
+                pf.space_after = Pt(float(h_cfg["space_after_pt"]))
+                pf.line_spacing = line_spacing
 
-            run = p.add_run(block.text.strip())
-            _apply_run_style(
-                run,
-                font_name=rules.font.name,
-                color_hex=rules.font.color,
-                size_pt=float(h_cfg["size_pt"]["default"]),
-                bold=bool(h_cfg["bold"]),
-                italic=bool(h_cfg["italic"]),
-            )
+                prefix_run = p.add_run(f"{dieu_match.group(1)} ")
+                _apply_run_style(
+                    prefix_run,
+                    font_name=rules.font.name,
+                    color_hex=rules.font.color,
+                    size_pt=float(h_cfg["size_pt"]["default"]),
+                    bold=True,
+                    italic=False,
+                )
+                body_run = p.add_run(dieu_match.group(2))
+                _apply_run_style(
+                    body_run,
+                    font_name=rules.font.name,
+                    color_hex=rules.font.color,
+                    size_pt=noi_dung_rule.size_pt.default,
+                    bold=False,
+                    italic=False,
+                )
+            else:
+                p.alignment = _ALIGN_MAP[block.align or h_cfg["align"]]
+                pf = p.paragraph_format
+                pf.first_line_indent = Mm(float(h_cfg["first_line_indent_mm"]))
+                pf.space_before = Pt(float(h_cfg["space_before_pt"]))
+                pf.space_after = Pt(float(h_cfg["space_after_pt"]))
+                pf.line_spacing = line_spacing
+                pf.keep_with_next = True
+
+                run = p.add_run(block.text.strip())
+                _apply_run_style(
+                    run,
+                    font_name=rules.font.name,
+                    color_hex=rules.font.color,
+                    size_pt=float(h_cfg["size_pt"]["default"]),
+                    bold=bool(h_cfg["bold"]),
+                    italic=bool(h_cfg["italic"]),
+                )
 
         elif block.type == "paragraph":
             p = doc.add_paragraph()
@@ -1181,6 +1249,12 @@ def build_docx(
         doc_type_rule=doc_type_rule,
     )
     _build_can_cu(doc, draft.can_cu, active_rules)
+    _build_decision_command_line(
+        doc,
+        active_rules,
+        draft.noi_dung,
+        doc_type_rule=doc_type_rule,
+    )
     _build_body_blocks(doc, draft.noi_dung, active_rules, printable_width_mm)
     _build_signature_block(
         doc,

@@ -12,6 +12,7 @@ import {
 import { recordDownloadAudit } from "../../api/evidenceService";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useQemsStore } from "../../store/useQemsStore";
+import { buildExportBlob } from "../../utils/documentExport";
 import { triggerBlobDownload } from "../common/PreviewDrawer";
 import StatusBadge from "../common/StatusBadge";
 import FormatScoreBadge, { computeFormatSummary } from "../SoanThao/FormatScoreBadge";
@@ -76,22 +77,37 @@ export default function ApprovalPreviewDrawer({
   const handleDownloadPdf = async () => {
     if (!latestVer) return;
     const fileName = `${evidence.code}_v${latestVer.versionNo}.pdf`;
-    triggerBlobDownload(
-      fileName,
-      `${latestVer.contentPreview || evidence.title}\n\nMã MC: ${evidence.code}\nPhiên bản: v${latestVer.versionNo}\nSHA-256: ${latestVer.sha256}`
-    );
-    await recordDownloadAudit({
-      evidenceCode: evidence.code,
-      versionNo: latestVer.versionNo,
-      format: "pdf",
-      actorName: currentRole.userName,
-    });
-    bumpDataVersion();
-    addToast({
-      type: "success",
-      title: "Đã tải PDF và ghi nhật ký",
-      message: `Tệp ${fileName} đã sẵn sàng.`,
-    });
+    try {
+      const blob = await buildExportBlob({
+        format: "pdf",
+        draft: latestVer.nd30Draft || null,
+        contentText: latestVer.contentPreview,
+        title: evidence.title,
+        evidenceCode: evidence.code,
+        versionNo: latestVer.versionNo,
+        languageCode: latestVer.languageCode || "vi",
+        sha256: latestVer.sha256,
+      });
+      triggerBlobDownload(fileName, blob);
+      await recordDownloadAudit({
+        evidenceCode: evidence.code,
+        versionNo: latestVer.versionNo,
+        format: "pdf",
+        actorName: currentRole.userName,
+      });
+      bumpDataVersion();
+      addToast({
+        type: "success",
+        title: "Đã tải PDF và ghi nhật ký",
+        message: `Tệp ${fileName} đã sẵn sàng.`,
+      });
+    } catch (err) {
+      addToast({
+        type: "error",
+        title: "Tải PDF thất bại",
+        message: err?.message || "Không thể tạo tệp PDF.",
+      });
+    }
   };
 
   return (

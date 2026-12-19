@@ -19,6 +19,7 @@ import {
   submitForApproval,
 } from "../api/evidenceService";
 import PreviewDrawer, { triggerBlobDownload } from "../components/common/PreviewDrawer";
+import { buildExportBlob } from "../utils/documentExport";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/common/ListStates";
 import StatusBadge from "../components/common/StatusBadge";
 import { useAuthStore } from "../store/useAuthStore";
@@ -214,19 +215,34 @@ export default function PheDuyetLogWorkspace() {
     });
   };
 
-  const handleDownloadPreview = (version, format = "docx") => {
+  const handleDownloadPreview = async (version, format = "docx") => {
     if (!previewTarget?.evidence || !version) return;
     const ext = format === "pdf" ? "pdf" : "docx";
     const fileName = `${previewTarget.evidence.code}_v${version.versionNo}.${ext}`;
-    triggerBlobDownload(
-      fileName,
-      `${version.contentPreview || previewTarget.evidence.title}\nSHA-256: ${version.sha256}`
-    );
-    addToast({
-      type: "success",
-      title: "Đã tải tập tin xuống",
-      message: `Tệp ${fileName} đã được tải về thiết bị.`,
-    });
+    try {
+      const blob = await buildExportBlob({
+        format: ext,
+        draft: version.nd30Draft || null,
+        contentText: version.contentPreview,
+        title: previewTarget.evidence.title,
+        evidenceCode: previewTarget.evidence.code,
+        versionNo: version.versionNo,
+        languageCode: version.languageCode || "vi",
+        sha256: version.sha256,
+      });
+      triggerBlobDownload(fileName, blob);
+      addToast({
+        type: "success",
+        title: "Đã tải tập tin xuống",
+        message: `Tệp ${fileName} đã được tải về thiết bị.`,
+      });
+    } catch (err) {
+      addToast({
+        type: "error",
+        title: "Tải tệp thất bại",
+        message: err?.message || "Không thể tạo tập tin.",
+      });
+    }
   };
 
   return (

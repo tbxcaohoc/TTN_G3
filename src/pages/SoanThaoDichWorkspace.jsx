@@ -32,6 +32,7 @@ import {
   uploadExternalFile,
 } from "../api/evidenceService";
 import PreviewDrawer, { triggerBlobDownload } from "../components/common/PreviewDrawer";
+import { buildExportBlob } from "../utils/documentExport";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/common/ListStates";
 import StatusBadge from "../components/common/StatusBadge";
 import FormatReportDrawer from "../components/SoanThao/FormatReportDrawer";
@@ -183,17 +184,34 @@ export default function SoanThaoDichWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedEvidenceId, dataVersion, currentProgramName]);
 
-  const handleDownloadVersion = (version, format = "docx") => {
+  const handleDownloadVersion = async (version, format = "docx") => {
     if (!evidence || !version) return;
     const ext = format === "pdf" ? "pdf" : "docx";
     const fileName = `${evidence.code}_v${version.versionNo}.${ext}`;
-    const body = `${version.contentPreview || evidence.title}\n\n---\nMã minh chứng: ${evidence.code}\nPhiên bản: v${version.versionNo} (${(version.languageCode || "vi").toUpperCase()})\nSHA-256: ${version.sha256}`;
-    triggerBlobDownload(fileName, body);
-    addToast({
-      type: "success",
-      title: "Đã tải tập tin xuống",
-      message: `Tệp ${fileName} đã sẵn sàng trên thiết bị của bạn.`,
-    });
+    try {
+      const blob = await buildExportBlob({
+        format: ext,
+        draft: version.nd30Draft || null,
+        contentText: version.contentPreview,
+        title: evidence.title,
+        evidenceCode: evidence.code,
+        versionNo: version.versionNo,
+        languageCode: version.languageCode || "vi",
+        sha256: version.sha256,
+      });
+      triggerBlobDownload(fileName, blob);
+      addToast({
+        type: "success",
+        title: "Đã tải tập tin xuống",
+        message: `Tệp ${fileName} đã sẵn sàng trên thiết bị của bạn.`,
+      });
+    } catch (err) {
+      addToast({
+        type: "error",
+        title: "Tải tệp thất bại",
+        message: err?.message || "Không thể tạo tập tin.",
+      });
+    }
   };
 
   const handleGenerate = async (e) => {

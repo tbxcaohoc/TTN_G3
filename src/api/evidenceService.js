@@ -2,6 +2,7 @@ import { apiClient, isMockApiEnabled, isRequestCanceled } from "./client";
 import { CONTEXT_DATA } from "../mock/context";
 import { INITIAL_EVIDENCES, MOCK_TEMPLATES } from "../mock/evidenceData";
 import { findTreeEvidenceById, getEvidenceTreeForSet } from "../mock/evidenceTree";
+import { buildExportBlob } from "../utils/documentExport";
 
 /**
  * @typedef {"EMPTY" | "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "SUPERSEDED"} EvidenceStatus
@@ -469,6 +470,7 @@ export function normalizeVersionRow(row) {
     currentRuleSetVersion:
       row.currentRuleSetVersion ?? row.current_rule_set_version ?? null,
     formatCheck: report,
+    nd30Draft: row.nd30Draft ?? row.nd30_draft ?? null,
     duplicates: row.duplicates || [],
   };
 }
@@ -1146,6 +1148,7 @@ export async function fetchEditorConfig(versionId, options = {}) {
  * @param {string} [params.title]
  * @param {string} [params.languageCode]
  * @param {string} [params.actorName]
+ * @param {Record<string, any> | null} [params.nd30Draft]
  * @param {ApiCallOptions} [options]
  * @returns {Promise<{ fileName: string, blob: Blob }>}
  */
@@ -1161,6 +1164,7 @@ export async function downloadEvidenceVersion(
     title,
     languageCode = "vi",
     actorName,
+    nd30Draft = null,
   },
   options = {}
 ) {
@@ -1180,12 +1184,26 @@ export async function downloadEvidenceVersion(
   }
 
   await delay(100, options.signal);
-  const body = `${contentPreview || title || resolvedName}\n\n---\nMã MC: ${
-    evidenceCode || ""
-  }\nPhiên bản: v${versionNo || 1} (${languageCode.toUpperCase()})\nSHA-256: ${
-    sha256 || ""
-  }`;
-  const blob = new Blob([body], { type: "text/plain;charset=utf-8" });
+  let resolvedDraft = nd30Draft;
+  if (!resolvedDraft && versionId) {
+    for (const ev of mockEvidences) {
+      const matched = ev.versions?.find((v) => v.id === versionId);
+      if (matched?.nd30Draft) {
+        resolvedDraft = matched.nd30Draft;
+        break;
+      }
+    }
+  }
+  const blob = await buildExportBlob({
+    format: ext,
+    draft: resolvedDraft,
+    contentText: contentPreview,
+    title,
+    evidenceCode,
+    versionNo,
+    languageCode,
+    sha256,
+  });
   triggerFileBlobDownload(resolvedName, blob);
   if (evidenceCode) {
     appendAudit({
@@ -2207,6 +2225,7 @@ export function applyInstitutionProfileToForm(
  * @param {string} [params.contentPreview]
  * @param {string} [params.actorName]
  * @param {number} [params.formatScore]
+ * @param {Record<string, any> | null} [params.nd30Draft]
  * @returns {EvidenceVersionItem | null}
  */
 export function registerNd30VersionMock({
@@ -2216,6 +2235,7 @@ export function registerNd30VersionMock({
   contentPreview = "",
   actorName = "Chuyên viên ĐBCL",
   formatScore = null,
+  nd30Draft = null,
 }) {
   const ev = mockEvidences.find((item) => item.id === evidenceId);
   if (!ev) return null;
@@ -2236,6 +2256,7 @@ export function registerNd30VersionMock({
     changeNote,
     contentPreview,
     formatScore,
+    nd30Draft: nd30Draft ? structuredClone(nd30Draft) : null,
   };
   ev.versions = [newVer, ...(ev.versions || [])];
   if (ev.status === "EMPTY" || ev.status === "REJECTED") {

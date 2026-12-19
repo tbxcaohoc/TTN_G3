@@ -104,6 +104,7 @@ export default function StepResult({
         contentPreview: draftToPlainText(draft),
         actorName: currentRole?.userName || "Chuyên viên ĐBCL",
         formatScore: score,
+        nd30Draft: draft,
       });
       if (saved) {
         onResultReady?.(saved, effectiveReport);

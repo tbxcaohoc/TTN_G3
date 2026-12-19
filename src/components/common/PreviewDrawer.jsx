@@ -23,8 +23,11 @@ function formatDateTime(iso) {
   }
 }
 
-export function triggerBlobDownload(filename, textContent) {
-  const blob = new Blob([textContent], { type: "text/plain;charset=utf-8" });
+export function triggerBlobDownload(filename, blobOrText) {
+  const blob =
+    blobOrText instanceof Blob
+      ? blobOrText
+      : new Blob([blobOrText], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

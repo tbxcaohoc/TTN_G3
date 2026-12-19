@@ -622,6 +622,12 @@ export function draftToPlainText(draft) {
   for (const cc of draft.canCu || []) {
     if (cc.trim()) lines.push(cc.trim());
   }
+  if (meta.code === "QD") {
+    const firstText = String(draft.noiDung?.[0]?.text || "").trim();
+    if (!/^QUYẾT\s+ĐỊNH\s*:?\s*$/i.test(firstText)) {
+      lines.push("QUYẾT ĐỊNH:");
+    }
+  }
   for (const block of draft.noiDung || []) {
     if (block.type === "table" && Array.isArray(block.rows)) {
       lines.push(block.rows.map((r) => r.join(" | ")).join("\n"));
@@ -1128,6 +1134,7 @@ export async function runAutoFix(
     contentPreview: draftToPlainText(fixedDraft),
     actorName,
     formatScore: afterReport.score,
+    nd30Draft: fixedDraft,
   });
 
   return {
@@ -1181,6 +1188,7 @@ export async function generateNd30Document(
     contentPreview: draftToPlainText(draft),
     actorName,
     formatScore: fullReport.score,
+    nd30Draft: draft,
   });
 
   return { version, fullReport };

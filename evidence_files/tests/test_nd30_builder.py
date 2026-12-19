@@ -201,3 +201,24 @@ def test_pdf_conversion_timeout_raises_error():
         ):
             with pytest.raises(PdfConversionError, match="60s"):
                 render_pdf(docx_bytes, timeout_seconds=60)
+
+
+def test_decision_contains_centered_bold_quyet_dinh_after_can_cu():
+    docx_bytes = build_docx(_make_sample_draft("QD"))
+    doc = Document(io.BytesIO(docx_bytes))
+    texts = [p.text.strip() for p in doc.paragraphs]
+
+    idx_can_cu = max(i for i, t in enumerate(texts) if t.startswith("Căn cứ"))
+    idx_cmd = texts.index("QUYẾT ĐỊNH:")
+    idx_dieu1 = next(i for i, t in enumerate(texts) if t.startswith("Điều 1."))
+
+    assert idx_can_cu < idx_cmd < idx_dieu1
+    cmd_p = doc.paragraphs[idx_cmd]
+    assert cmd_p.alignment == 1  # WD_ALIGN_PARAGRAPH.CENTER
+    assert cmd_p.runs[0].bold is True
+
+    dieu_p = doc.paragraphs[idx_dieu1]
+    assert dieu_p.runs[0].text.strip() == "Điều 1."
+    assert dieu_p.runs[0].bold is True
+    assert dieu_p.runs[1].bold is False
+
