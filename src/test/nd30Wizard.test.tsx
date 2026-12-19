@@ -7,6 +7,7 @@ import SoanThaoWizard from "../components/SoanThao/nd30/SoanThaoWizard";
 import StepReview from "../components/SoanThao/nd30/StepReview";
 import { useAuthStore } from "../store/useAuthStore";
 import { useQemsStore } from "../store/useQemsStore";
+import { useSelectionStore } from "../store/useSelectionStore";
 
 const SAMPLE_EVIDENCE = {
   id: "ev-nd30-1",
@@ -298,5 +299,99 @@ describe("Wizard Soạn thảo văn bản NĐ 30/2020/NĐ-CP", () => {
       expect(autoFixSpy).toHaveBeenCalledTimes(1);
     });
     expect(await screen.findByTestId("autofix-comparison")).toHaveTextContent(/81.*96/);
+  });
+
+  it("7. parseDocumentTextToNd30Draft tách đúng thể thức Quyết định (không lặp QUYẾT ĐỊNH:)", () => {
+    const rawDoc = [
+      "TRƯỜNG ĐẠI HỌC CÔNG NGHỆ MẪU",
+      "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM",
+      "Độc lập - Tự do - Hạnh phúc",
+      "Số: 12/QĐ-ĐHCN",
+      "TP. Hồ Chí Minh, ngày 05 tháng 3 năm 2026",
+      "QUYẾT ĐỊNH",
+      "Về việc thành lập Hội đồng tự đánh giá",
+      "Căn cứ Luật Giáo dục đại học số 08/2012/QH13;",
+      "Căn cứ Thông tư số 04/2025/TT-BGDĐT;",
+      "QUYẾT ĐỊNH:",
+      "Điều 1. Thành lập Hội đồng tự đánh giá chương trình đào tạo.",
+      "Điều 2. Quyết định này có hiệu lực kể từ ngày ký.",
+      "HIỆU TRƯỞNG",
+      "PGS.TS Lê Minh Hoàng",
+      "Nơi nhận:",
+      "- Như Điều 2;",
+      "- Lưu: VT.",
+    ].join("\n");
+
+    const parsed = nd30Api.parseDocumentTextToNd30Draft(rawDoc, {
+      sourceFileName: "QD_12.docx",
+      sourceVersionNo: 1,
+      sourceEvidenceCode: "H1.01.01.01",
+    });
+
+    expect(parsed.docType).toBe("QD");
+    expect(parsed.rebuildMode).toBe(true);
+    expect(parsed.so).toBe("12");
+    expect(parsed.kyHieu).toBe("QĐ-ĐHCN");
+    expect(parsed.diaDanh).toBe("TP. Hồ Chí Minh");
+    expect(parsed.ngayBanHanh).toBe("2026-03-05");
+    expect(parsed.trichYeu).toBe("Về việc thành lập Hội đồng tự đánh giá");
+    expect(parsed.canCu).toHaveLength(2);
+    expect(parsed.noiDung.map((b) => b.text)).toEqual([
+      "Điều 1. Thành lập Hội đồng tự đánh giá chương trình đào tạo.",
+      "Điều 2. Quyết định này có hiệu lực kể từ ngày ký.",
+    ]);
+    expect(parsed.chucVuKy).toBe("HIỆU TRƯỞNG");
+    expect(parsed.hoTenKy).toBe("PGS.TS Lê Minh Hoàng");
+    expect(parsed.noiNhan).toEqual(["Như Điều 2;", "Lưu: VT."]);
+  });
+
+  it("8. Chọn văn bản từ cây thư mục mở thẳng Bước ② để điều chỉnh nội dung theo NĐ 30", async () => {
+    const user = userEvent.setup();
+    const evidenceWithVersion = {
+      ...SAMPLE_EVIDENCE,
+      versions: [
+        {
+          id: "ver-src-1",
+          versionNo: 1,
+          fileName: "QD_cap_nhat_su_mang_v1.docx",
+          mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          sizeBytes: 128000,
+          source: "TEMPLATE",
+          status: "DRAFT",
+          languageCode: "vi",
+          formatScore: 88,
+          contentPreview:
+            "TRƯỜNG ĐẠI HỌC CÔNG NGHỆ MẪU\nSố: 09/QĐ-ĐHCN\nTP. Hồ Chí Minh, ngày 05 tháng 3 năm 2026\nQUYẾT ĐỊNH\nVề việc ban hành chuẩn đầu ra mới\nCăn cứ yêu cầu kiểm định chất lượng;\nQUYẾT ĐỊNH:\nĐiều 1. Ban hành chuẩn đầu ra cập nhật năm 2026.",
+        },
+      ],
+    };
+
+    const handlePickTreeVersion = ({ evidenceId, versionId }: { evidenceId: string; versionId: string }) => {
+      useSelectionStore.getState().requestEditVersion(evidenceId, versionId);
+    };
+
+    useSelectionStore.setState({ pendingEditVersion: null });
+
+    render(
+      <SoanThaoWizard
+        evidence={evidenceWithVersion}
+        onPickTreeVersion={handlePickTreeVersion}
+      />
+    );
+
+    expect(
+      screen.getByText(/Chọn văn bản từ cây thư mục để điều chỉnh/i)
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Điều chỉnh nội dung/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Đang điều chỉnh cập nhật:/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/QD_cap_nhat_su_mang_v1\.docx/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Trích yếu nội dung/i)).toHaveValue(
+      "Về việc ban hành chuẩn đầu ra mới"
+    );
+    expect(screen.getByRole("button", { name: /NĐ 30:/i })).toBeInTheDocument();
   });
 });

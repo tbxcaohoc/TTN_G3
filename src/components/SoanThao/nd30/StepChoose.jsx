@@ -6,18 +6,23 @@ import {
   CalendarRange,
   ClipboardList,
   FileBadge2,
+  FileEdit,
   FileSpreadsheet,
+  FileText,
   FileUp,
+  FolderTree,
   Loader2,
   Mail,
   Megaphone,
   ShieldCheck,
+  Upload,
 } from "lucide-react";
 import {
   MAX_IMPORT_BYTES,
   ND30_DOC_TYPES,
   importDocumentForRebuild,
 } from "../../../api/nd30";
+import TreeDocPickerModal from "./TreeDocPickerModal";
 
 const DOC_TYPE_ICONS = {
   QD: FileBadge2,
@@ -30,17 +35,33 @@ const DOC_TYPE_ICONS = {
   HD: BookOpenCheck,
 };
 
+const SOURCE_LABELS = {
+  TEMPLATE: "Từ mẫu",
+  EDITOR: "Biên tập",
+  UPLOAD: "Tải lên",
+  RESTORE: "Khôi phục",
+  AUTOFIX: "Tự sửa",
+};
+
+function formatCompactSize(bytes) {
+  if (!bytes || bytes <= 0) return "0 KB";
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export default function StepChoose({
   evidence,
   selectedDocType,
   onSelectDocType,
   onImportedDraft,
+  onPickTreeVersion = undefined,
 }) {
   const fileInputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState("");
   const [importDocType, setImportDocType] = useState(selectedDocType || "QD");
+  const [treePickerOpen, setTreePickerOpen] = useState(false);
 
   const handleImportFile = async (file) => {
     if (!file) return;
@@ -74,6 +95,8 @@ export default function StepChoose({
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
+
+  const currentVersions = evidence?.versions || [];
 
   return (
     <div className="space-y-5">
@@ -142,12 +165,129 @@ export default function StepChoose({
         </div>
       </section>
 
-      {/* Lối vào (b): Nhập văn bản có sẵn */}
+      {/* Lối vào (b): Chọn văn bản có sẵn từ cây thư mục để điều chỉnh nội dung */}
+      {onPickTreeVersion && (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--qems-text-primary)]">
+                (b) Chọn văn bản từ cây thư mục để điều chỉnh, cập nhật thể thức
+              </h3>
+              <p className="text-xs text-[var(--qems-text-muted)] mt-0.5">
+                Mở lại văn bản đã lưu trong cây để cập nhật nội dung và soát lỗi chuẩn Nghị định 30 (luôn lưu thành phiên bản mới).
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setTreePickerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[var(--qems-accent)] bg-[var(--qems-accent-soft)] border border-[var(--qems-accent-border)] rounded-lg hover:opacity-90 shrink-0"
+            >
+              <FolderTree className="w-3.5 h-3.5" />
+              Duyệt cây thư mục
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-[var(--qems-border)] bg-[var(--qems-bg-surface)] overflow-hidden">
+            {currentVersions.length === 0 ? (
+              <div className="px-4 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--qems-text-muted)]">
+                <span>
+                  Thư mục <strong className="font-mono text-[var(--qems-text-primary)]">{evidence?.code}</strong> chưa có tệp nào. Bạn có thể chọn văn bản từ mã minh chứng khác trên cây thư mục.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTreePickerOpen(true)}
+                  className="font-semibold text-[var(--qems-accent)] hover:underline"
+                >
+                  Chọn từ thư mục khác
+                </button>
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--qems-border)]">
+                {currentVersions.slice(0, 4).map((ver) => {
+                  const isPdf =
+                    ver.mimeType === "application/pdf" ||
+                    String(ver.fileName || "").toLowerCase().endsWith(".pdf");
+                  const isUpload = ver.source === "UPLOAD";
+                  return (
+                    <div
+                      key={ver.id}
+                      className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--qems-bg-hover)]/60 transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <FileText
+                          className={`w-4 h-4 shrink-0 ${
+                            isPdf ? "text-[#DC2626]" : "text-[#2563EB]"
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <p className="font-mono text-xs font-medium text-[var(--qems-text-primary)] truncate">
+                            {ver.fileName}
+                          </p>
+                          <p className="text-[11px] text-[var(--qems-text-muted)] flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono">v{ver.versionNo}</span>
+                            <span>·</span>
+                            <span>{formatCompactSize(ver.sizeBytes)}</span>
+                            <span>·</span>
+                            <span
+                              className={`inline-flex items-center gap-0.5 ${
+                                isUpload ? "font-medium text-[#047857]" : ""
+                              }`}
+                            >
+                              {isUpload && <Upload className="w-2.5 h-2.5" />}
+                              {SOURCE_LABELS[ver.source] || ver.source}
+                            </span>
+                            {typeof ver.formatScore === "number" && (
+                              <>
+                                <span>·</span>
+                                <span className="font-mono text-[var(--qems-accent)]">
+                                  {ver.formatScore}/100
+                                </span>
+                              </>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPickTreeVersion({
+                            standardId: evidence?.standardId,
+                            criterionId: evidence?.criterionId,
+                            evidenceId: evidence?.id,
+                            versionId: ver.id,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[var(--qems-accent)] rounded-lg hover:bg-[var(--qems-accent-hover)] shrink-0"
+                      >
+                        <FileEdit className="w-3.5 h-3.5" />
+                        Điều chỉnh nội dung
+                      </button>
+                    </div>
+                  );
+                })}
+                {currentVersions.length > 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setTreePickerOpen(true)}
+                    className="w-full px-4 py-2 text-xs font-medium text-[var(--qems-accent)] hover:bg-[var(--qems-accent-soft)]/50 text-center"
+                  >
+                    Xem tất cả {currentVersions.length} phiên bản hoặc chọn thư mục khác
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Lối vào (c): Nhập văn bản có sẵn từ máy */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--qems-text-primary)]">
-              (b) Nhập văn bản có sẵn (chế độ dựng lại)
+              ({onPickTreeVersion ? "c" : "b"}) Nhập văn bản có sẵn từ máy (chế độ dựng lại)
             </h3>
             <p className="text-xs text-[var(--qems-text-muted)] mt-0.5">
               Tải lên .docx, .pdf có chữ hoặc .txt (tối đa 50 MB) để tách khối và chuẩn hóa thể thức NĐ 30.
@@ -238,6 +378,13 @@ export default function StepChoose({
           </div>
         )}
       </section>
+
+      <TreeDocPickerModal
+        open={treePickerOpen}
+        currentEvidenceId={evidence?.id}
+        onClose={() => setTreePickerOpen(false)}
+        onPick={(picked) => onPickTreeVersion?.(picked)}
+      />
     </div>
   );
 }

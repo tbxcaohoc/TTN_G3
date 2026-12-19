@@ -33,6 +33,8 @@ export default function SoanThaoDichPage() {
   const selectedEvidenceId = useSelectionStore((s) => s.selectedEvidenceId);
   const pendingPreviewVersionId = useSelectionStore((s) => s.pendingPreviewVersionId);
   const clearPendingPreviewVersion = useSelectionStore((s) => s.clearPendingPreviewVersion);
+  const requestEditVersion = useSelectionStore((s) => s.requestEditVersion);
+  const revealEvidenceInTree = useSelectionStore((s) => s.revealEvidenceInTree);
   const currentRole = useAuthStore((s) => s.currentRole);
   const dataVersion = useQemsStore((s) => s.dataVersion);
   const bumpDataVersion = useQemsStore((s) => s.bumpDataVersion);
@@ -150,6 +152,39 @@ export default function SoanThaoDichPage() {
       clearPendingPreviewVersion();
     }
   }, [pendingPreviewVersionId, evidence, clearPendingPreviewVersion]);
+
+  const handleEditVersionInNd30 = useCallback(
+    (ver) => {
+      if (!evidence?.id || !ver?.id) return;
+      requestEditVersion(evidence.id, ver.id);
+      if (activeTab !== "template") {
+        const next = new URLSearchParams(searchParams);
+        next.set("tab", "template");
+        setSearchParams(next, { replace: true });
+      }
+    },
+    [evidence?.id, requestEditVersion, activeTab, searchParams, setSearchParams]
+  );
+
+  const handlePickTreeVersion = useCallback(
+    ({ standardId, criterionId, evidenceId, versionId }) => {
+      if (!evidenceId || !versionId) return;
+      revealEvidenceInTree({
+        standardId,
+        criterionId,
+        evidenceId,
+        versionId,
+        resetFilter: false,
+      });
+      requestEditVersion(evidenceId, versionId);
+      if (activeTab !== "template") {
+        const next = new URLSearchParams(searchParams);
+        next.set("tab", "template");
+        setSearchParams(next, { replace: true });
+      }
+    },
+    [revealEvidenceInTree, requestEditVersion, activeTab, searchParams, setSearchParams]
+  );
 
   const handleDownload = async (version, format = "docx") => {
     if (!evidence || !version) return;
@@ -346,6 +381,7 @@ export default function SoanThaoDichPage() {
               onPreview={(ver) => setPreviewVersion(ver)}
               onOpenEditor={() => handleTabChange("editor")}
               onSubmitForApproval={handleSubmitForApproval}
+              onPickTreeVersion={handlePickTreeVersion}
             />
           )}
 
@@ -363,6 +399,7 @@ export default function SoanThaoDichPage() {
               onUploaded={bumpDataVersion}
               onPreview={(ver) => setPreviewVersion(ver)}
               onDownload={handleDownload}
+              onEditNd30={handleEditVersionInNd30}
             />
           )}
 
@@ -374,6 +411,7 @@ export default function SoanThaoDichPage() {
               onDownload={handleDownload}
               onRestored={bumpDataVersion}
               onSwitchToTemplate={() => handleTabChange("template")}
+              onEditNd30={handleEditVersionInNd30}
             />
           )}
         </div>
@@ -394,6 +432,7 @@ export default function SoanThaoDichPage() {
         version={previewVersion}
         onClose={() => setPreviewVersion(null)}
         onDownload={handleDownload}
+        onEditNd30={handleEditVersionInNd30}
       />
     </div>
   );

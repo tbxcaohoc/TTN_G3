@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   FileCheck2,
+  FileEdit,
   GitCompare,
   GitCommitHorizontal,
   RefreshCw,
@@ -58,6 +59,7 @@ export default function VersionHistory({
   onDownload,
   onRestored,
   onSwitchToTemplate,
+  onEditNd30 = undefined,
 }) {
   const currentRole = useAuthStore((s) => s.currentRole);
   const can = useAuthStore((s) => s.can);
@@ -394,6 +396,17 @@ export default function VersionHistory({
                           <Eye className="w-3 h-3" />
                           Xem
                         </button>
+                        {onEditNd30 && (
+                          <button
+                            type="button"
+                            onClick={() => onEditNd30(ver)}
+                            title={`Mở v${ver.versionNo} trong Soạn thảo để điều chỉnh nội dung theo NĐ 30`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium text-[var(--qems-accent)] bg-[var(--qems-accent-soft)] border border-[var(--qems-accent-border)] hover:opacity-90"
+                          >
+                            <FileEdit className="w-3 h-3" />
+                            Sửa NĐ 30
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onDownload?.(ver, "docx")}
@@ -496,6 +509,16 @@ export default function VersionHistory({
                       <Eye className="w-3 h-3" />
                       Xem PDF
                     </button>
+                    {onEditNd30 && (
+                      <button
+                        type="button"
+                        onClick={() => onEditNd30(ver)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md font-medium text-[var(--qems-accent)] bg-[var(--qems-accent-soft)] border border-[var(--qems-accent-border)] hover:opacity-90"
+                      >
+                        <FileEdit className="w-3 h-3" />
+                        Sửa NĐ 30
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setReportVersion(ver)}

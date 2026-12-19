@@ -2,8 +2,10 @@ import { apiClient, isMockApiEnabled, isRequestCanceled } from "./client";
 import {
   fetchInstitutionProfile,
   fetchNextDocumentNumber,
+  getUploadedBlob,
   registerNd30VersionMock,
 } from "./evidenceService";
+import { extractTextFromDocumentBlob } from "../utils/docxTextExtractor";
 
 /**
  * @typedef {"QD" | "CV" | "TB" | "KH" | "BC" | "BB" | "TTR" | "HD"} Nd30DocTypeCode
@@ -25,6 +27,9 @@ import {
  * @property {Nd30DocTypeCode} docType
  * @property {boolean} [rebuildMode]
  * @property {string} [sourceFileName]
+ * @property {string} [sourceEvidenceCode]
+ * @property {string} [sourceVersionId]
+ * @property {number} [sourceVersionNo]
  * @property {string} coQuanChuQuan
  * @property {string} coQuanBanHanh
  * @property {string} so
@@ -913,6 +918,415 @@ export function evaluateDraftReportLocally(draft) {
   };
 }
 
+function detectDocTypeFromLines(lines, fallback = "QD") {
+  const headText = lines.slice(0, 18).join("\n").toUpperCase();
+  if (/(?:^|\n)\s*QUYẾT\s+ĐỊNH\s*(?:\n|$)/.test(headText)) return "QD";
+  if (/(?:^|\n)\s*TỜ\s+TRÌNH\s*(?:\n|$)/.test(headText)) return "TTR";
+  if (/(?:^|\n)\s*BIÊN\s+BẢN\s*(?:\n|$)/.test(headText)) return "BB";
+  if (/(?:^|\n)\s*THÔNG\s+BÁO\s*(?:\n|$)/.test(headText)) return "TB";
+  if (/(?:^|\n)\s*KẾ\s+HOẠCH\s*(?:\n|$)/.test(headText)) return "KH";
+  if (/(?:^|\n)\s*BÁO\s+CÁO\s*(?:\n|$)/.test(headText)) return "BC";
+  if (/(?:^|\n)\s*HƯỚNG\s+DẪN\s*(?:\n|$)/.test(headText)) return "HD";
+  if (lines.some((l) => /^V\/v\s+/i.test(l)) || lines.some((l) => /^Kính gửi\s*:/i.test(l))) {
+    return "CV";
+  }
+  return fallback || "QD";
+}
+
+function isBoilerplateHeaderLine(line) {
+  const up = line.toUpperCase();
+  return (
+    up.includes("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM") ||
+    up.includes("ĐỘC LẬP - TỰ DO - HẠNH PHÚC") ||
+    up.includes("ĐỘC LẬP – TỰ DO – HẠNH PHÚC") ||
+    /^[-_=─—]{3,}$/.test(line)
+  );
+}
+
+/**
+ * Phân tích văn bản thuần (từ .docx/.txt/contentPreview) thành cấu trúc Nd30Draft
+ * đúng thể thức Nghị định 30/2020/NĐ-CP.
+ * @param {string} rawText
+ * @param {{
+ *   fallbackDocType?: string,
+ *   evidence?: Record<string, any> | null,
+ *   sourceFileName?: string,
+ *   sourceVersionId?: string,
+ *   sourceVersionNo?: number,
+ *   sourceEvidenceCode?: string,
+ * }} [metaOpts]
+ * @returns {Nd30Draft}
+ */
+export function parseDocumentTextToNd30Draft(rawText, metaOpts = {}) {
+  const {
+    fallbackDocType = "QD",
+    evidence = null,
+    sourceFileName = "",
+    sourceVersionId = "",
+    sourceVersionNo = undefined,
+    sourceEvidenceCode = "",
+  } = metaOpts;
+
+  const cleanLines = String(rawText || "")
+    .normalize("NFC")
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter((line) => Boolean(line) && !isBoilerplateHeaderLine(line));
+
+  const detectedDocType = detectDocTypeFromLines(cleanLines, fallbackDocType);
+  const base = buildDefaultDraftForDocType(detectedDocType, evidence);
+
+  if (cleanLines.length === 0) {
+    return {
+      ...base,
+      rebuildMode: true,
+      sourceFileName,
+      sourceVersionId,
+      sourceVersionNo,
+      sourceEvidenceCode: sourceEvidenceCode || evidence?.code || "",
+    };
+  }
+
+  let coQuanChuQuan = base.coQuanChuQuan;
+  let coQuanBanHanh = base.coQuanBanHanh;
+  let so = base.so;
+  let kyHieu = base.kyHieu;
+  let diaDanh = base.diaDanh;
+  let ngayBanHanh = base.ngayBanHanh;
+  let tenLoai = base.tenLoai;
+  let trichYeu = base.trichYeu;
+  let kinhGui = base.kinhGui;
+  const canCu = [];
+  const noiNhan = [];
+  let quyenHanKy = base.quyenHanKy;
+  let chucVuKy = base.chucVuKy;
+  let hoTenKy = base.hoTenKy;
+
+  const usedIndices = new Set();
+
+  // 1. Trích Số & Ký hiệu
+  let soLineIdx = -1;
+  for (let i = 0; i < Math.min(cleanLines.length, 15); i += 1) {
+    const m = cleanLines[i].match(/^Số\s*:\s*([^/\s]*)\s*\/?\s*(.*)$/i);
+    if (m) {
+      so = m[1]?.trim() || so;
+      kyHieu = m[2]?.trim() || kyHieu;
+      soLineIdx = i;
+      usedIndices.add(i);
+      break;
+    }
+  }
+
+  // 2. Cơ quan chủ quản / Cơ quan ban hành (trước dòng Số:)
+  const agencyEnd = soLineIdx > 0 ? soLineIdx : Math.min(cleanLines.length, 3);
+  const agencyLines = [];
+  for (let i = 0; i < agencyEnd; i += 1) {
+    const line = cleanLines[i];
+    if (
+      line === line.toUpperCase() &&
+      /[A-ZÀ-Ỹ]/.test(line) &&
+      !/^(QUYẾT ĐỊNH|THÔNG BÁO|KẾ HOẠCH|BÁO CÁO|BIÊN BẢN|TỜ TRÌNH|HƯỚNG DẪN)\s*:?$/i.test(line)
+    ) {
+      agencyLines.push({ idx: i, text: line });
+    }
+  }
+  if (agencyLines.length === 1) {
+    coQuanBanHanh = agencyLines[0].text;
+    usedIndices.add(agencyLines[0].idx);
+  } else if (agencyLines.length >= 2) {
+    coQuanChuQuan = agencyLines[0].text;
+    coQuanBanHanh = agencyLines.slice(1).map((x) => x.text).join(" ");
+    agencyLines.forEach((x) => usedIndices.add(x.idx));
+  }
+
+  // 3. Địa danh, ngày ban hành
+  for (let i = 0; i < Math.min(cleanLines.length, 18); i += 1) {
+    if (usedIndices.has(i)) continue;
+    const m = cleanLines[i].match(
+      /^(?:(.+?),\s*)?ngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})/i
+    );
+    if (m) {
+      if (m[1]) diaDanh = m[1].trim();
+      const dd = String(m[2]).padStart(2, "0");
+      const mm = String(m[3]).padStart(2, "0");
+      ngayBanHanh = `${m[4]}-${mm}-${dd}`;
+      usedIndices.add(i);
+      break;
+    }
+  }
+
+  // 4. Tìm vị trí tên loại văn bản
+  const tenLoaiRegex = /^(QUYẾT\s+ĐỊNH|THÔNG\s+BÁO|KẾ\s+HOẠCH|BÁO\s+CÁO|BIÊN\s+BẢN|TỜ\s+TRÌNH|HƯỚNG\s+DẪN)\s*:?$/i;
+  let tenLoaiIdx = -1;
+  for (let i = 0; i < Math.min(cleanLines.length, 20); i += 1) {
+    if (usedIndices.has(i)) continue;
+    if (tenLoaiRegex.test(cleanLines[i])) {
+      tenLoai = cleanLines[i].replace(/:$/, "").trim().toUpperCase();
+      tenLoaiIdx = i;
+      usedIndices.add(i);
+      break;
+    }
+  }
+
+  // 5. Tìm dòng Nơi nhận & Người ký từ nửa sau văn bản
+  let noiNhanIdx = -1;
+  for (let i = Math.max(0, cleanLines.length - 18); i < cleanLines.length; i += 1) {
+    if (/^Nơi nhận\s*:/i.test(cleanLines[i])) {
+      noiNhanIdx = i;
+      usedIndices.add(i);
+      const inlineRest = cleanLines[i].replace(/^Nơi nhận\s*:\s*/i, "").trim();
+      if (inlineRest) noiNhan.push(inlineRest.replace(/^[-•–]\s*/, ""));
+      for (let j = i + 1; j < cleanLines.length; j += 1) {
+        const sub = cleanLines[j];
+        if (/^[-•–]\s*/.test(sub) || sub.endsWith(";") || sub.endsWith(".")) {
+          if (
+            /^(TM\.|KT\.|TL\.|TUQ\.|HIỆU TRƯỞNG|PHÓ HIỆU TRƯỞNG|TRƯỞNG PHÒNG|TRƯỞNG KHOA|CHỦ TỊCH|GIÁM ĐỐC)/i.test(
+              sub
+            )
+          ) {
+            break;
+          }
+          noiNhan.push(sub.replace(/^[-•–]\s*/, "").trim());
+          usedIndices.add(j);
+        } else {
+          break;
+        }
+      }
+      break;
+    }
+  }
+
+  // Chức vụ ký + quyền hạn + họ tên người ký
+  const signerLimit = noiNhanIdx >= 0 ? noiNhanIdx : cleanLines.length;
+  for (let i = cleanLines.length - 1; i >= Math.max(0, cleanLines.length - 14); i -= 1) {
+    if (usedIndices.has(i)) continue;
+    const line = cleanLines[i];
+    const authMatch = line.match(
+      /^(TM\.|KT\.|TL\.|TUQ\.)\s*(.+)$/i
+    );
+    if (authMatch && authMatch[2] === authMatch[2].toUpperCase()) {
+      quyenHanKy = authMatch[1].toUpperCase();
+      chucVuKy = authMatch[2].trim();
+      usedIndices.add(i);
+      if (i + 1 < cleanLines.length && !usedIndices.has(i + 1)) {
+        const nextLine = cleanLines[i + 1];
+        if (nextLine.split(" ").length >= 2 && nextLine.split(" ").length <= 6) {
+          hoTenKy = nextLine;
+          usedIndices.add(i + 1);
+        }
+      }
+      break;
+    }
+    if (
+      i < signerLimit &&
+      line === line.toUpperCase() &&
+      /^(HIỆU TRƯỞNG|PHÓ HIỆU TRƯỞNG|TRƯỞNG PHÒNG|TRƯỞNG KHOA|PHÓ TRƯỞNG KHOA|CHỦ TỊCH|GIÁM ĐỐC|THỦ TRƯỞNG|NGƯỜI LẬP|THƯ KÝ)/.test(
+        line
+      )
+    ) {
+      chucVuKy = line;
+      usedIndices.add(i);
+      if (i + 1 < cleanLines.length && !usedIndices.has(i + 1)) {
+        const nextLine = cleanLines[i + 1];
+        if (nextLine.split(" ").length >= 2 && nextLine.split(" ").length <= 6 && !/^Nơi nhận/i.test(nextLine)) {
+          hoTenKy = nextLine;
+          usedIndices.add(i + 1);
+        }
+      }
+      break;
+    }
+  }
+
+  // 6. Kính gửi, Trích yếu, Căn cứ và Nội dung
+  const bodyStart = tenLoaiIdx >= 0 ? tenLoaiIdx + 1 : 0;
+  let passedTrichYeu = false;
+  const trichYeuParts = [];
+  const bodyLines = [];
+
+  for (let i = bodyStart; i < cleanLines.length; i += 1) {
+    if (usedIndices.has(i)) continue;
+    const line = cleanLines[i];
+
+    // Bỏ qua dòng metadata của contentPreview mock
+    if (/^(Tập tin tải lên ngoài|Ngôn ngữ|SHA-256|Ghi chú)\s*:/i.test(line)) {
+      continue;
+    }
+
+    if (/^Kính gửi\s*:/i.test(line)) {
+      kinhGui = line.replace(/^Kính gửi\s*:\s*/i, "").trim();
+      passedTrichYeu = true;
+      continue;
+    }
+
+    if (/^Căn cứ(?:\s|$)/i.test(line)) {
+      canCu.push(line);
+      passedTrichYeu = true;
+      continue;
+    }
+
+    // Bỏ qua dòng chia "QUYẾT ĐỊNH:" đứng riêng sau căn cứ (A4Preview/export tự sinh đúng thể thức)
+    if (detectedDocType === "QD" && /^QUYẾT\s+ĐỊNH\s*:?$/i.test(line)) {
+      passedTrichYeu = true;
+      continue;
+    }
+
+    const isContentStart =
+      /^Điều\s+\d+[\.\:\s]/i.test(line) ||
+      /^(I|II|III|IV|V|VI|VII|VIII|IX|X)\.\s+/.test(line) ||
+      /^\d+\.\s+/.test(line) ||
+      /^[-•–]\s+/.test(line);
+
+    if (!passedTrichYeu && !isContentStart) {
+      if (detectedDocType === "CV" && /^V\/v\s+/i.test(line)) {
+        trichYeuParts.push(line);
+        passedTrichYeu = true;
+        continue;
+      }
+      if (tenLoaiIdx >= 0 && trichYeuParts.length < 2 && line.length <= 200) {
+        trichYeuParts.push(line);
+        continue;
+      }
+    }
+
+    passedTrichYeu = true;
+    bodyLines.push(line);
+  }
+
+  if (trichYeuParts.length > 0) {
+    trichYeu = trichYeuParts.join(" ");
+  } else if (detectedDocType === "CV" && cleanLines[0] && !usedIndices.has(0)) {
+    trichYeu = cleanLines[0].slice(0, 180);
+  }
+
+  const parsedBlocks = bodyLines.map((line) => {
+    if (/^Điều\s+\d+[\.\:\s]/i.test(line)) {
+      return { id: createBlockId(), type: "heading", kind: "dieu", level: 1, text: line };
+    }
+    if (/^(I|II|III|IV|V|VI|VII|VIII|IX|X)\.\s+/.test(line)) {
+      return { id: createBlockId(), type: "heading", kind: "muc", level: 1, text: line };
+    }
+    if (/^\d+\.\s+/.test(line)) {
+      return { id: createBlockId(), type: "heading", kind: "khoan", level: 2, text: line };
+    }
+    if (/^[-•–]\s+/.test(line)) {
+      return {
+        id: createBlockId(),
+        type: "bullet",
+        text: line.replace(/^[-•–]\s+/, "").trim(),
+      };
+    }
+    return { id: createBlockId(), type: "paragraph", text: line };
+  });
+
+  const noiDung =
+    parsedBlocks.length > 0
+      ? parsedBlocks
+      : base.noiDung;
+
+  return {
+    ...base,
+    docType: detectedDocType,
+    rebuildMode: true,
+    sourceFileName,
+    sourceVersionId,
+    sourceVersionNo,
+    sourceEvidenceCode: sourceEvidenceCode || evidence?.code || "",
+    coQuanChuQuan,
+    coQuanBanHanh,
+    so,
+    kyHieu,
+    diaDanh,
+    ngayBanHanh,
+    tenLoai,
+    trichYeu,
+    kinhGui,
+    canCu: canCu.length > 0 ? canCu : base.canCu,
+    noiDung,
+    quyenHanKy,
+    chucVuKy,
+    hoTenKy,
+    noiNhan: noiNhan.length > 0 ? noiNhan : base.noiNhan,
+  };
+}
+
+/**
+ * Chuyển đổi một phiên bản/văn bản đã lưu trong cây thư mục thành Nd30Draft
+ * để điều chỉnh nội dung cập nhật và chuẩn hóa thể thức NĐ 30.
+ * @param {{ evidence: Record<string, any>, version: Record<string, any> }} params
+ * @returns {Promise<{ draft: Nd30Draft, mode: "exact" | "extracted" | "preview" | "template", warning?: string }>}
+ */
+export async function extractDraftFromEvidenceVersion({ evidence, version }) {
+  const sourceMeta = {
+    rebuildMode: true,
+    sourceFileName: version?.fileName || `${evidence?.code || "MC"}_v${version?.versionNo || 1}.docx`,
+    sourceVersionId: version?.id || "",
+    sourceVersionNo: version?.versionNo,
+    sourceEvidenceCode: evidence?.code || "",
+  };
+
+  // 1. Ưu tiên khôi phục nguyên vẹn cấu trúc nháp NĐ 30 nếu phiên bản đã từng soạn từ mẫu
+  if (version?.nd30Draft && typeof version.nd30Draft === "object") {
+    return {
+      draft: {
+        ...structuredClone(version.nd30Draft),
+        ...sourceMeta,
+      },
+      mode: "exact",
+    };
+  }
+
+  // 2. Nếu là tệp .docx/.txt tải lên từ máy -> giải nén đọc văn bản thực trong trình duyệt
+  const uploadedBlob = getUploadedBlob(version?.id);
+  if (uploadedBlob) {
+    const extracted = await extractTextFromDocumentBlob(uploadedBlob, version?.fileName);
+    if (extracted && extracted.trim().length > 0) {
+      return {
+        draft: parseDocumentTextToNd30Draft(extracted, {
+          fallbackDocType: "QD",
+          evidence,
+          ...sourceMeta,
+        }),
+        mode: "extracted",
+      };
+    }
+    const isPdf = String(version?.fileName || "").toLowerCase().endsWith(".pdf");
+    if (isPdf) {
+      const base = buildDefaultDraftForDocType("QD", evidence);
+      return {
+        draft: {
+          ...base,
+          ...sourceMeta,
+        },
+        mode: "template",
+        warning:
+          "Tệp PDF tải lên chưa có dữ liệu văn bản để tách tự động. Hệ thống đã nạp khung chuẩn NĐ 30 kèm thông tin minh chứng để bạn cập nhật nội dung.",
+      };
+    }
+  }
+
+  // 3. Phân tích từ contentPreview đã lưu của phiên bản
+  if (version?.contentPreview && String(version.contentPreview).trim().length > 0) {
+    return {
+      draft: parseDocumentTextToNd30Draft(version.contentPreview, {
+        fallbackDocType: "QD",
+        evidence,
+        ...sourceMeta,
+      }),
+      mode: "preview",
+    };
+  }
+
+  // 4. Fallback khung chuẩn NĐ 30
+  return {
+    draft: {
+      ...buildDefaultDraftForDocType("QD", evidence),
+      ...sourceMeta,
+    },
+    mode: "template",
+    warning: "Chưa trích xuất được nội dung chi tiết — đã tạo khung chuẩn NĐ 30 để bạn bổ sung.",
+  };
+}
+
 /**
  * Gửi tệp .docx/.pdf/.txt lên máy chủ để trích xuất sang DraftData (chế độ dựng lại).
  * @param {{ file: File, evidenceId?: string, docType?: string }} params
@@ -948,58 +1362,44 @@ export async function importDocumentForRebuild({ file, evidenceId, docType = "QD
 
   await delay(280, options.signal);
   let rawText = "";
-  if (lower.endsWith(".txt") && typeof file.text === "function") {
-    try {
-      rawText = await file.text();
-    } catch {
-      rawText = "";
-    }
+  if (lower.endsWith(".txt") || lower.endsWith(".docx")) {
+    rawText = await extractTextFromDocumentBlob(file, file.name);
   }
-  const cleanLines = rawText
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+
+  if (rawText && rawText.trim().length > 0) {
+    const parsedDraft = parseDocumentTextToNd30Draft(rawText, {
+      fallbackDocType: docType,
+      sourceFileName: file.name,
+    });
+    return {
+      draft: parsedDraft,
+      extractedText: rawText,
+    };
+  }
 
   const base = buildDefaultDraftForDocType(docType);
-  const importedBlocks =
-    cleanLines.length > 0
-      ? cleanLines.map((line) => {
-          if (/^Điều\s+\d+/i.test(line)) {
-            return { id: createBlockId(), type: "heading", kind: "dieu", level: 1, text: line };
-          }
-          if (/^-\s+/.test(line)) {
-            return { id: createBlockId(), type: "bullet", text: line.replace(/^-\s+/, "") };
-          }
-          return { id: createBlockId(), type: "paragraph", text: line };
-        })
-      : [
-          {
-            id: createBlockId(),
-            type: "heading",
-            kind: "dieu",
-            level: 1,
-            text: `Điều 1. Nội dung được dựng lại từ tệp "${file.name}".`,
-          },
-          {
-            id: createBlockId(),
-            type: "paragraph",
-            text: "Vui lòng rà soát lại các thành phần thể thức (cơ quan ban hành, số ký hiệu, trích yếu, người ký) ở cột bên trái trước khi soát lỗi.",
-          },
-        ];
-
-  const renumbered = renumberNoiDungBlocks(importedBlocks);
   return {
     draft: {
       ...base,
       rebuildMode: true,
       sourceFileName: file.name,
-      trichYeu:
-        cleanLines[0]?.length > 10 && cleanLines[0].length < 180
-          ? cleanLines[0]
-          : `Văn bản dựng lại từ ${file.name}`,
-      noiDung: renumbered.blocks,
+      trichYeu: `Văn bản dựng lại từ ${file.name}`,
+      noiDung: [
+        {
+          id: createBlockId(),
+          type: "heading",
+          kind: "dieu",
+          level: 1,
+          text: `Điều 1. Nội dung được dựng lại từ tệp "${file.name}".`,
+        },
+        {
+          id: createBlockId(),
+          type: "paragraph",
+          text: "Vui lòng rà soát lại các thành phần thể thức (cơ quan ban hành, số ký hiệu, trích yếu, người ký) ở cột bên trái trước khi soát lỗi.",
+        },
+      ],
     },
-    extractedText: rawText || `Nội dung trích xuất từ ${file.name}`,
+    extractedText: `Nội dung trích xuất từ ${file.name}`,
   };
 }
 
@@ -1134,6 +1534,7 @@ export async function runAutoFix(
     contentPreview: draftToPlainText(fixedDraft),
     actorName,
     formatScore: afterReport.score,
+    formatGrade: afterReport.grade,
     nd30Draft: fixedDraft,
   });
 
@@ -1181,13 +1582,20 @@ export async function generateNd30Document(
 
   const fullReport = evaluateDraftReportLocally(draft);
   const meta = getDocTypeMeta(draft.docType);
+  const provenanceNote =
+    draft.rebuildMode && draft.sourceVersionNo
+      ? `Cập nhật từ v${draft.sourceVersionNo}${draft.sourceFileName ? ` (${draft.sourceFileName})` : ""} · `
+      : draft.rebuildMode && draft.sourceFileName
+        ? `Dựng lại từ ${draft.sourceFileName} · `
+        : "";
   const version = registerNd30VersionMock({
     evidenceId,
     source: "TEMPLATE",
-    changeNote: `Soạn thảo ${meta.name} theo NĐ 30/2020/NĐ-CP (Điểm ${fullReport.score}/100)`,
+    changeNote: `${provenanceNote}Soạn thảo ${meta.name} theo NĐ 30/2020/NĐ-CP (Điểm ${fullReport.score}/100)`,
     contentPreview: draftToPlainText(draft),
     actorName,
     formatScore: fullReport.score,
+    formatGrade: fullReport.grade,
     nd30Draft: draft,
   });
 

@@ -8,6 +8,7 @@ export default function CreateFromTemplate({
   onPreview,
   onOpenEditor,
   onSubmitForApproval,
+  onPickTreeVersion = undefined,
 }) {
   return (
     <SoanThaoWizard
@@ -17,6 +18,7 @@ export default function CreateFromTemplate({
       onPreview={onPreview}
       onOpenEditor={onOpenEditor}
       onSubmitForApproval={onSubmitForApproval}
+      onPickTreeVersion={onPickTreeVersion}
     />
   );
 }

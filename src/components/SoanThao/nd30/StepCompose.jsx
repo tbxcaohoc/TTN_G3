@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowRight,
@@ -6,6 +6,8 @@ import {
   Building2,
   ChevronDown,
   ChevronRight,
+  FileCheck2,
+  FolderTree,
   GripVertical,
   Hash,
   ListPlus,
@@ -19,6 +21,7 @@ import {
 import {
   RECIPIENT_SUGGESTIONS,
   createBlockId,
+  evaluateDraftReportLocally,
   fetchNextDocumentNumber,
   formatNd30Date,
   getDocTypeMeta,
@@ -30,6 +33,7 @@ import { useContextStore } from "../../../store/useContextStore";
 import { useQemsStore } from "../../../store/useQemsStore";
 import InstitutionProfileDrawer from "../InstitutionProfileDrawer";
 import A4Preview from "./A4Preview";
+import TreeDocPickerModal from "./TreeDocPickerModal";
 
 function CollapsibleGroup({
   title,
@@ -75,18 +79,21 @@ function CollapsibleGroup({
 }
 
 export default function StepCompose({
+  evidence = null,
   draft,
   onChangeDraft,
   lastSavedAt,
   savingDraft,
   onManualSaveDraft,
   onNextReview,
+  onPickTreeVersion = undefined,
 }) {
   const programId = useContextStore((s) => s.programId);
   const addToast = useQemsStore((s) => s.addToast);
 
   const [hoveredZone, setHoveredZone] = useState(null);
   const [handbookOpen, setHandbookOpen] = useState(false);
+  const [treePickerOpen, setTreePickerOpen] = useState(false);
   const [suggestingNo, setSuggestingNo] = useState(false);
   const [recipientInput, setRecipientInput] = useState("");
   const [dragBlockIdx, setDragBlockIdx] = useState(null);
@@ -94,6 +101,9 @@ export default function StepCompose({
   const meta = getDocTypeMeta(draft.docType);
   const parsedDate = parseFlexibleDate(draft.ngayBanHanh);
   const formattedDatePreview = formatNd30Date(draft.ngayBanHanh, draft.diaDanh);
+  const liveReport = useMemo(() => evaluateDraftReportLocally(draft), [draft]);
+  const liveErrorCount = liveReport.counts?.error ?? 0;
+  const liveScore = liveReport.score ?? liveReport.total_score ?? 0;
 
   // Giữ đồng bộ form khi đổi loại văn bản nếu cần
   useEffect(() => {
@@ -340,11 +350,22 @@ export default function StepCompose({
           <span className="px-2 py-0.5 rounded font-mono text-[11px] font-bold bg-[var(--qems-accent-soft)] text-[var(--qems-accent)]">
             {meta.name} ({meta.abbreviation})
           </span>
-          {draft.rebuildMode && (
-            <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
-              Chế độ dựng lại{draft.sourceFileName ? ` · ${draft.sourceFileName}` : ""}
+          <button
+            type="button"
+            onClick={onNextReview}
+            title="Nhấn để mở màn hình Soát lỗi chi tiết theo Nghị định 30"
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold border transition-colors ${
+              liveErrorCount > 0 || liveScore < 75
+                ? "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+                : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+            }`}
+          >
+            <FileCheck2 className="w-3 h-3" />
+            <span>
+              NĐ 30: {liveScore}/100 ({liveReport.grade})
+              {liveErrorCount > 0 ? ` · ${liveErrorCount} lỗi` : " · Đạt"}
             </span>
-          )}
+          </button>
           <span className="text-[11px] text-[var(--qems-text-muted)] tabular-nums">
             {savingDraft
               ? "Đang lưu nháp..."
@@ -355,6 +376,17 @@ export default function StepCompose({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onPickTreeVersion && (
+            <button
+              type="button"
+              onClick={() => setTreePickerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--qems-text-primary)] bg-[var(--qems-bg-surface)] border border-[var(--qems-border)] rounded-lg hover:bg-[var(--qems-bg-hover)]"
+            >
+              <FolderTree className="w-3.5 h-3.5 text-[var(--qems-accent)]" />
+              Chọn từ cây
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setHandbookOpen(true)}
@@ -398,6 +430,36 @@ export default function StepCompose({
           </button>
         </div>
       </div>
+
+      {/* Thông báo nguồn gốc khi đang điều chỉnh văn bản từ cây thư mục / nhập sẵn */}
+      {draft.rebuildMode && (
+        <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#92400E]">
+          <div className="min-w-0">
+            <span className="font-semibold">Đang điều chỉnh cập nhật:</span>{" "}
+            <span className="font-mono font-semibold">
+              {[
+                draft.sourceEvidenceCode || null,
+                draft.sourceVersionNo ? `v${draft.sourceVersionNo}` : null,
+                draft.sourceFileName || null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            <span className="ml-1.5 text-[#B45309]">
+              — Lưu kết quả ở Bước ④ sẽ tạo phiên bản mới, giữ nguyên bản gốc trong cây thư mục.
+            </span>
+          </div>
+          {onPickTreeVersion && (
+            <button
+              type="button"
+              onClick={() => setTreePickerOpen(true)}
+              className="px-2.5 py-1 text-[11px] font-semibold text-[#92400E] bg-white border border-[#FDE68A] rounded-md hover:bg-[#FEF3C7] shrink-0"
+            >
+              Đổi văn bản khác
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Bố cục 2 cột: Form trái & A4 Preview phải */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
@@ -1008,6 +1070,13 @@ export default function StepCompose({
         docType={draft.docType}
         issuedYear={parsedDate?.year || undefined}
         onApply={handleApplyProfile}
+      />
+
+      <TreeDocPickerModal
+        open={treePickerOpen}
+        currentEvidenceId={evidence?.id}
+        onClose={() => setTreePickerOpen(false)}
+        onPick={(picked) => onPickTreeVersion?.(picked)}
       />
     </div>
   );

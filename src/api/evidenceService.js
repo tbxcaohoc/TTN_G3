@@ -37,6 +37,10 @@ export function hasUploadedBlob(versionId) {
   return Boolean(versionId && uploadedFileBlobs.has(versionId));
 }
 
+export function getUploadedBlob(versionId) {
+  return versionId ? uploadedFileBlobs.get(versionId) || null : null;
+}
+
 export function findEvidenceTreeLocation(evidenceId) {
   const custom = customTreeEvidences.find((item) => item.node.id === evidenceId);
   if (custom) {
@@ -2478,12 +2482,30 @@ export function registerNd30VersionMock({
   contentPreview = "",
   actorName = "Chuyên viên ĐBCL",
   formatScore = null,
+  formatGrade = null,
   nd30Draft = null,
 }) {
-  const ev = mockEvidences.find((item) => item.id === evidenceId);
+  let ev = mockEvidences.find((item) => item.id === evidenceId);
+  if (!ev) {
+    const loc = findEvidenceTreeLocation(evidenceId);
+    if (loc?.evidence) {
+      ev = ensureMockEvidence(loc.evidence, loc.standardSetId);
+    }
+  }
   if (!ev) return null;
   const nextNo = (ev.versions?.[0]?.versionNo || 0) + 1;
   const nowIso = new Date().toISOString();
+  const resolvedGrade =
+    formatGrade ||
+    (typeof formatScore === "number"
+      ? formatScore >= 90
+        ? "A"
+        : formatScore >= 75
+          ? "B"
+          : formatScore >= 60
+            ? "C"
+            : "D"
+      : null);
   const newVer = {
     id: `ver-${ev.id}-${nextNo}-${Date.now()}`,
     versionNo: nextNo,
@@ -2499,6 +2521,8 @@ export function registerNd30VersionMock({
     changeNote,
     contentPreview,
     formatScore,
+    formatGrade: resolvedGrade,
+    ruleSetVersion: "ND30-2020.1",
     nd30Draft: nd30Draft ? structuredClone(nd30Draft) : null,
   };
   ev.versions = [newVer, ...(ev.versions || [])];

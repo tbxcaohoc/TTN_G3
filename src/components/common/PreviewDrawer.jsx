@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Download, FileText, Hash, User, X } from "lucide-react";
+import { Download, FileEdit, FileText, Hash, User, X } from "lucide-react";
 import { isMockApiEnabled } from "../../api/client";
 import {
   hasUploadedBlob,
@@ -42,7 +42,14 @@ export function triggerBlobDownload(filename, blobOrText) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-export default function PreviewDrawer({ open, evidence, version, onClose, onDownload }) {
+export default function PreviewDrawer({
+  open,
+  evidence,
+  version,
+  onClose,
+  onDownload,
+  onEditNd30 = undefined,
+}) {
   const [pdfBlobUrl, setPdfBlobUrl] = useState(null);
   const [isUploadedBinary, setIsUploadedBinary] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
@@ -252,6 +259,19 @@ export default function PreviewDrawer({ open, evidence, version, onClose, onDown
             Nhấn <kbd className="font-mono px-1.5 py-0.5 rounded bg-[var(--qems-bg-subtle)] border border-[var(--qems-border)]">Esc</kbd> để đóng
           </span>
           <div className="flex items-center gap-2">
+            {onEditNd30 && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose?.();
+                  onEditNd30(version);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[var(--qems-accent)] bg-[var(--qems-accent-soft)] border border-[var(--qems-accent-border)] rounded-lg hover:opacity-90 transition-colors"
+              >
+                <FileEdit className="w-3.5 h-3.5" />
+                Điều chỉnh theo NĐ 30
+              </button>
+            )}
             {isPreservedUpload ? (
               <button
                 type="button"

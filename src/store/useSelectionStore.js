@@ -11,6 +11,11 @@ export const useSelectionStore = create((set) => ({
   requestPreviewVersion: (versionId) => set({ pendingPreviewVersionId: versionId }),
   clearPendingPreviewVersion: () => set({ pendingPreviewVersionId: null }),
 
+  pendingEditVersion: null,
+  requestEditVersion: (evidenceId, versionId) =>
+    set({ pendingEditVersion: { evidenceId, versionId } }),
+  clearPendingEditVersion: () => set({ pendingEditVersion: null }),
+
   expandedStandards: { "std-H-1": true, "std-H-2": true },
   expandedCriteria: { "crit-H-1-1": true, "crit-H-1-2": true },
   expandedEvidences: {},

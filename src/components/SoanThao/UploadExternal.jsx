@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Download,
   Eye,
+  FileEdit,
   FileText,
   FolderPlus,
   FolderTree,
@@ -66,6 +67,7 @@ export default function UploadExternal({
   onUploaded,
   onPreview = undefined,
   onDownload = undefined,
+  onEditNd30 = undefined,
 }) {
   const currentRole = useAuthStore((s) => s.currentRole);
   const can = useAuthStore((s) => s.can);
@@ -875,6 +877,17 @@ export default function UploadExternal({
                     >
                       <FolderTree className="w-3.5 h-3.5" />
                     </button>
+                    {onEditNd30 && (
+                      <button
+                        type="button"
+                        onClick={() => onEditNd30(ver)}
+                        title="Điều chỉnh nội dung theo thể thức NĐ 30"
+                        aria-label={`Điều chỉnh ${ver.fileName} theo NĐ 30`}
+                        className="p-1.5 rounded-lg text-[var(--qems-accent)] hover:bg-[var(--qems-accent-soft)] transition-colors"
+                      >
+                        <FileEdit className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     {onPreview && (
                       <button
                         type="button"
